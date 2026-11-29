@@ -4,6 +4,9 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 
+// Make local maintenance/import scripts use the same Supabase settings as Next.js.
+try { process.loadEnvFile('.env.local'); } catch { /* Vercel supplies env vars directly. */ }
+
 declare global {
   var __localPrismaClient: PrismaClient | undefined;
   var __loggedDbMethod: boolean | undefined;
@@ -56,10 +59,9 @@ function createPrismaClient(): PrismaClient {
     }
 
     if (env.DATABASE_URL || env.DIRECT_URL) {
-      let envConn = env.DATABASE_URL || env.DIRECT_URL;
-      if (envConn.includes('pooler.supabase.com:6543')) {
-        envConn = envConn.replace(':6543', ':5432');
-      }
+      // Keep the connection string exactly as configured. Supabase Pooler
+      // uses port 6543 intentionally; rewriting it to 5432 breaks Vercel.
+      const envConn = env.DATABASE_URL || env.DIRECT_URL;
       if (!globalThis.__loggedDbMethod) {
         console.log(`[Database] Connection initialized via Cloudflare Env (host: ${getSafeHost(envConn)})`);
         globalThis.__loggedDbMethod = true;
@@ -82,11 +84,7 @@ function createPrismaClient(): PrismaClient {
   // 2. Node.js Local Development / Build-time / Test Environment
   let rawConnection = (process.env.NODE_ENV === 'test' && process.env.TEST_DATABASE_URL)
     ? process.env.TEST_DATABASE_URL
-    : (process.env.DIRECT_URL || process.env.DATABASE_URL || '');
-
-  if (rawConnection.includes('pooler.supabase.com:6543')) {
-    rawConnection = rawConnection.replace(':6543', ':5432');
-  }
+    : (process.env.DATABASE_URL || process.env.DIRECT_URL || '');
 
   if (!globalThis.__loggedDbMethod) {
     console.log(`[Database] Connection initialized via Node.js environment (host: ${getSafeHost(rawConnection)})`);
@@ -101,7 +99,8 @@ function createPrismaClient(): PrismaClient {
 
   const pool = new Pool({
     connectionString: rawConnection,
-    max: parseInt(process.env.DB_POOL_MAX || (isDev ? '5' : '10')),
+    // Supabase's session pool is capped; keep local/build concurrency small.
+    max: parseInt(process.env.DB_POOL_MAX || (isRemoteDb ? '2' : (isDev ? '5' : '10'))),
     idleTimeoutMillis: 20000,
     connectionTimeoutMillis: 10000,
     min: 0,

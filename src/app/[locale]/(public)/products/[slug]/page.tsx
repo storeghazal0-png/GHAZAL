@@ -25,7 +25,6 @@ const getProductBySlugCached = cache(async (cleanSlug: string) => {
     return await prisma.product.findFirst({
       where: {
         isVisible: true,
-        channel: { in: ['ONLINE', 'SHARED'] },
         OR: [
           { slug: cleanSlug },
           { id: cleanSlug },
@@ -60,7 +59,7 @@ const getProductBySlugCached = cache(async (cleanSlug: string) => {
 });
 
 export async function generateStaticParams() {
-  return COSMETICS_CATALOG.filter(p => !p.isPOSOnly).map(p => ({ slug: p.slug }));
+  return COSMETICS_CATALOG.map(p => ({ slug: p.slug }));
 }
 
 export async function generateMetadata({
@@ -188,7 +187,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
   // Suggested products (up to 10 products for horizontal scrolling)
   const suggestedProductsData = COSMETICS_CATALOG
-    .filter(p => p.slug !== slug && !p.isPOSOnly)
+    .filter(p => p.slug !== slug)
     .slice(0, 10)
     .map(p => ({
       id: p.id,

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
-const BASE_URL = 'https://ghazal.jo';
+const BASE_URL = 'https://www.ghazal-mackup.com';
 
 export const metadata: Metadata = {
   metadataBase: new URL(BASE_URL),
@@ -128,9 +128,9 @@ export default function RootLayout({
               "@type": "Organization",
               "name": "غزل لمستحضرات التجميل والعناية — GHAZAL",
               "alternateName": "GHAZAL Cosmetics",
-              "url": "https://ghazal.jo",
-              "logo": "https://ghazal.jo/logo.png",
-              "image": "https://ghazal.jo/icon-512.png",
+              "url": "https://www.ghazal-mackup.com",
+              "logo": "https://www.ghazal-mackup.com/logo.png",
+              "image": "https://www.ghazal-mackup.com/icon-512.png",
               "description": "محل ومتجر غزل لمستحضرات التجميل والمكياج والعناية والعطور في عين الباشا — المملكة الأردنية الهاشمية",
               "address": {
                 "@type": "PostalAddress",

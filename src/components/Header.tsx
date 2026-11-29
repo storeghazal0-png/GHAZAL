@@ -212,6 +212,7 @@ export function Header() {
                 <Link
                   key={idx}
                   href={cat.href}
+                  prefetch={false}
                   onClick={() => setIsMobileMenuOpen(false)}
                   className={`py-2.5 px-3 rounded-xl hover:bg-[#FADAE6]/30 hover:text-[#E6007E] transition-colors flex items-center justify-between ${
                     cat.href.includes('offers') ? 'bg-pink-50 text-[#E6007E]' : ''

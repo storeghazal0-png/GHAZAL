@@ -13,7 +13,7 @@ const categorySlugByName: Record<string, string> = {
   'العناية بالجسم': 'bodycare',
   'العناية بالشعر': 'haircare',
   'العناية بالبشرة': 'skincare',
-  'الهدايا والبكجات': 'gifts-sets',
+  'الهدايا والبكجات': 'offers-gifts',
   'العطور والبخور': 'fragrances',
 };
 
@@ -42,6 +42,31 @@ function cleanText(value: unknown) {
 
 function slugify(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '-').replace(/^-|-$/g, '');
+}
+
+function getVariantType(value: unknown, variants: Record<string, unknown>[] = []): 'SHADE' | 'SCENT' | 'SIZE' | 'NONE' {
+  const type = String(value ?? '').trim();
+  if (!type || type === 'لا يوجد') return 'NONE';
+  if (type.includes('رائحة') || type.includes('تركيبة')) return 'SCENT';
+  if (type.includes('درجة') || type.includes('لون')) return 'SHADE';
+  if (type.includes('حجم')) {
+    // The workbook uses "حجم" for several fragrance families. When every
+    // option has a name but the physical size is blank or shared, these are
+    // scents, not independent volumes.
+    const names = variants.map((v) => String(v['اسم الخيار بالعربية'] ?? '').trim()).filter(Boolean);
+    const sizes = [...new Set(variants.map((v) => String(v['الحجم'] ?? '').trim()).filter(Boolean))];
+    if (names.length > 0 && (sizes.length <= 1 || variants.length > 1)) return 'SCENT';
+    return 'SIZE';
+  }
+  return 'SCENT';
+}
+
+function normalizeVariantSize(value: unknown, variantType: 'SHADE' | 'SCENT' | 'SIZE' | 'NONE') {
+  const size = String(value ?? '').trim();
+  if (variantType !== 'SIZE' && (!size || ['عبوة واحدة', 'مقاس واحد', 'قياسي', 'افتراضي', 'Standard'].includes(size))) {
+    return 'Standard';
+  }
+  return size || 'Standard';
 }
 
 const variantsByRef = new Map<string, Record<string, unknown>[]>();
@@ -87,6 +112,9 @@ async function main() {
         })
       : null;
 
+    const sourceVariants = variantsByRef.get(sku) ?? [];
+    const variantType = getVariantType(row['نوع الخيارات'] ?? sourceVariants[0]?.['نوع الخيار'], sourceVariants);
+
     const product = await prisma.product.upsert({
       where: { sku },
       update: {
@@ -100,6 +128,7 @@ async function main() {
         isVisible: true,
         needsReview: false,
         notesStatus: 'VERIFIED',
+        variantType,
       },
       create: {
         slug: `online-${slugify(sku)}`,
@@ -116,10 +145,10 @@ async function main() {
         notesStatus: 'VERIFIED',
         stockStatus: 'UNVERIFIED',
         stockLiters: 0,
+        variantType,
       },
     });
 
-    const sourceVariants = variantsByRef.get(sku) ?? [];
     const rowsToImport = sourceVariants.length > 0 ? sourceVariants : [{
       'اسم الخيار بالعربية': null,
       'اسم الخيار بالإنجليزية': null,
@@ -138,8 +167,8 @@ async function main() {
         where: { sku: variantSku },
         update: {
           productId: product.id,
-          size: String(variant['الحجم'] ?? 'Standard').trim() || 'Standard',
-          colorName: String(variant['اسم الخيار بالعربية'] ?? '').trim() || null,
+          size: normalizeVariantSize(variant['الحجم'], variantType),
+          colorName: variantType === 'SIZE' || variantType === 'NONE' ? null : String(variant['اسم الخيار بالعربية'] ?? '').trim() || null,
           price: fils(variant['بيع الخيار د.أ']),
           costPrice: fils(variant['تكلفة الخيار د.أ']),
           isActive: true,
@@ -147,8 +176,8 @@ async function main() {
         },
         create: {
           productId: product.id,
-          size: String(variant['الحجم'] ?? 'Standard').trim() || 'Standard',
-          colorName: String(variant['اسم الخيار بالعربية'] ?? '').trim() || null,
+          size: normalizeVariantSize(variant['الحجم'], variantType),
+          colorName: variantType === 'SIZE' || variantType === 'NONE' ? null : String(variant['اسم الخيار بالعربية'] ?? '').trim() || null,
           sku: variantSku,
           price: fils(variant['بيع الخيار د.أ']),
           costPrice: fils(variant['تكلفة الخيار د.أ']),

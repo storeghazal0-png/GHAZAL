@@ -5,10 +5,12 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "خلفية بيضاء جديدة"
+# The reviewed source set currently lives in the completed-white folder.
+# Keep the originals in a separate archive while rebuilding the pink catalog set.
+SOURCE = ROOT / "خلفية بيضاء مكتملة"
 BACKGROUND = ROOT / "خلفية المنتجات.png"
 READY = ROOT / "جاهز للرفع"
-ARCHIVE = ROOT / "خلفية بيضاء مكتملة"
+ARCHIVE = ROOT / "خلفية بيضاء أصلية"
 
 READY.mkdir(exist_ok=True)
 ARCHIVE.mkdir(exist_ok=True)

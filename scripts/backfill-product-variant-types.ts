@@ -5,8 +5,8 @@ type VariantType = 'SHADE' | 'SCENT' | 'SIZE' | 'NONE';
 
 function detectVariantType(variants: Array<{ shade: string | null; colorHex: string | null; colorName: string | null; size: string }>): VariantType {
   if (variants.some((variant) => Boolean(variant.shade || variant.colorHex))) return 'SHADE';
-  if (variants.some((variant) => Boolean(variant.size && !['Standard', 'قياسي', 'افتراضي'].includes(variant.size)))) return 'SIZE';
   if (variants.some((variant) => Boolean(variant.colorName))) return 'SCENT';
+  if (variants.some((variant) => Boolean(variant.size && !['Standard', 'قياسي', 'افتراضي', 'عبوة واحدة', 'مقاس واحد'].includes(variant.size)))) return 'SIZE';
   return 'NONE';
 }
 

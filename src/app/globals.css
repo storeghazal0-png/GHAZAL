@@ -69,24 +69,115 @@ html, body {
 }
 
 @media print {
-  /* Hide Admin Sidebar */
-  nav, header, footer, aside, .sidebar {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 12mm 14mm;
+  }
+
+  /* Company-style monochrome print output for every official report. */
+  html,
+  body {
+    width: 210mm;
+    min-height: 297mm;
+    background: #fff !important;
+    color: #000 !important;
+    font-family: Arial, 'Tahoma', sans-serif !important;
+    font-size: 10pt !important;
+    line-height: 1.45 !important;
+    -webkit-print-color-adjust: economy !important;
+    print-color-adjust: economy !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    color: #000 !important;
+    background: #fff !important;
+    border-color: #777 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  img,
+  svg {
+    filter: grayscale(1) contrast(1.05) !important;
+  }
+
+  nav, header, footer, aside, .sidebar,
+  .no-print, [data-print-hide],
+  button, select, input, textarea,
+  .print\:hidden {
     display: none !important;
   }
-  
-  /* Hide Filters and Buttons */
-  button, select, input, a, .bg-white.p-4.rounded-lg.shadow-sm.mb-6 {
-    display: none !important;
-  }
-  
-  /* Ensure table takes full width */
+
+  /* Ensure the report fills the printable page. */
+  body,
   main {
     padding: 0 !important;
     margin: 0 !important;
     overflow: visible !important;
   }
-  
-  body {
-    background-color: white !important;
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tr {
+    page-break-inside: avoid !important;
+    page-break-after: auto !important;
+  }
+
+  th,
+  td {
+    border: 0.25mm solid #777 !important;
+    padding: 2.2mm 2.5mm !important;
+    vertical-align: middle !important;
+  }
+
+  th {
+    font-weight: 700 !important;
+    background: #e6e6e6 !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    page-break-after: avoid !important;
+    color: #000 !important;
+  }
+
+  .print-report,
+  [data-print-report] {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  .print-report-header,
+  [data-print-header] {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 8mm !important;
+    border-bottom: 0.5mm solid #000 !important;
+    padding-bottom: 4mm !important;
+    margin-bottom: 5mm !important;
+  }
+
+  .print-report-footer,
+  [data-print-footer] {
+    display: block !important;
+    border-top: 0.25mm solid #777 !important;
+    margin-top: 6mm !important;
+    padding-top: 3mm !important;
+    font-size: 8pt !important;
   }
 }

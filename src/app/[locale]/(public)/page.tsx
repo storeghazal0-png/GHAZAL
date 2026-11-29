@@ -31,7 +31,7 @@ export const revalidate = 300;
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { locale = 'ar' } = await params;
   const isAr = locale === 'ar';
-  const BASE_URL = 'https://ghazal.jo';
+  const BASE_URL = 'https://www.ghazal-mackup.com';
 
   return {
     title: isAr
@@ -62,14 +62,11 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
   const { locale = 'ar' } = await params;
   const isAr = locale === 'ar';
 
-  // Fetch real products from DB if available (Only products assigned to ONLINE or SHARED channels)
+  // Fetch all visible products from the unified catalog.
   let dbProducts: any[] = [];
   try {
     dbProducts = await prisma.product.findMany({
-      where: { 
-        isVisible: true,
-        channel: { in: ['ONLINE', 'SHARED'] }
-      },
+      where: { isVisible: true },
       take: 8,
       include: {
         variants: { where: { isActive: true }, take: 1 },
@@ -150,7 +147,7 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
     },
   ];
 
-  // 2. Real Storefront Products from Database (ONLINE & SHARED channels only)
+  // 2. Real Storefront Products from the unified catalog
   const customBadges = await getProductCustomBadges();
   const activePromotions = getActivePromotions('STOREFRONT');
 
@@ -323,12 +320,12 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
               <ShoppingBag className="w-6 h-6" />
             </div>
             <h3 className="font-heading font-black text-lg text-zinc-900 mb-1">
-              {isAr ? 'المتجر الإلكتروني قيد تجهيز العروض' : 'Storefront Launching Soon'}
+              {isAr ? 'لا توجد منتجات متاحة حالياً' : 'No products available yet'}
             </h3>
             <p className="text-xs text-zinc-600 leading-relaxed">
               {isAr 
-                ? 'منتجاتنا متوفرة حالياً في صالة المحل والكاشير في عين الباشا، وسيتم توفير الطلب أونلاين فور إضافة المنتجات لقسم المتجر الإلكتروني.'
-                : 'Our products are currently available in-store at Ain Al-Basha. Online ordering will be enabled soon.'}
+                ? 'سيتم عرض المنتجات هنا فور تفعيلها من لوحة الإدارة.'
+                : 'Products will appear here once enabled from the admin panel.'}
             </p>
           </div>
         </section>

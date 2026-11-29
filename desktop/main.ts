@@ -14,7 +14,7 @@ const CONFIG_PATH = path.join(app.getPath('userData'), 'ghazal-pos-config.json')
 
 const DEFAULT_CONFIG: DeviceConfig = {
   terminalId: 'POS-TERMINAL-01',
-  serverUrl: 'https://ghazal-store-jo.netlify.app/pos/cashier',
+  serverUrl: 'https://www.ghazal-mackup.com/pos/cashier',
   printerName: '',
   autoKickDrawer: true,
 };
@@ -26,7 +26,7 @@ function loadConfig(): DeviceConfig {
       const parsed = JSON.parse(data);
       // Migrate older localhost default to live production url
       if (parsed.serverUrl === 'http://localhost:3000/pos/cashier' || !parsed.serverUrl) {
-        parsed.serverUrl = 'https://ghazal-store-jo.netlify.app/pos/cashier';
+        parsed.serverUrl = 'https://www.ghazal-mackup.com/pos/cashier';
       }
       return { ...DEFAULT_CONFIG, ...parsed };
     }
@@ -194,7 +194,7 @@ function createWindow() {
           <div class="url-box">${attemptedUrl}</div>
 
           <div class="btn-group">
-            <button class="btn-primary" onclick="setAndLoad('https://ghazal-store-jo.netlify.app/pos/cashier')">
+            <button class="btn-primary" onclick="setAndLoad('https://www.ghazal-mackup.com/pos/cashier')">
               ⚡ الاتصال بالسيرفر السحابي المباشر (Cloud POS)
             </button>
             <button class="btn-secondary" onclick="setAndLoad('http://localhost:3000/pos/cashier')">

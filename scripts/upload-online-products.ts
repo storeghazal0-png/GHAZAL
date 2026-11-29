@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import XLSX from 'xlsx';
+import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 import { prisma } from '../src/lib/db';
 
@@ -10,6 +11,7 @@ const workspaceRoot = fileURLToPath(new URL('../../', import.meta.url));
 const workbookPath = path.join(workspaceRoot, 'ghazal.xlsx');
 const readyDir = path.join(workspaceRoot, 'جاهز للرفع');
 const bucket = 'product-uploads';
+const backgroundPath = path.join(workspaceRoot, 'خلفية المنتجات.png');
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SECRET_KEY;
@@ -45,6 +47,36 @@ async function ensureBucket() {
     const created = await supabase.storage.createBucket(bucket, { public: true, fileSizeLimit: 10 * 1024 * 1024 });
     if (created.error) throw created.error;
   }
+}
+
+async function processRemoteImage(buffer: Buffer) {
+  const decoded = await sharp(buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = decoded;
+  const nearWhite = (offset: number) => {
+    const r = data[offset], g = data[offset + 1], b = data[offset + 2];
+    return r >= 238 && g >= 238 && b >= 238 && Math.max(r, g, b) - Math.min(r, g, b) <= 18;
+  };
+  const seen = new Uint8Array(info.width * info.height);
+  const queue: number[] = [];
+  for (let x = 0; x < info.width; x++) queue.push(x, (info.height - 1) * info.width + x);
+  for (let y = 0; y < info.height; y++) queue.push(y * info.width, y * info.width + info.width - 1);
+  while (queue.length) {
+    const pixel = queue.pop()!;
+    if (seen[pixel] || !nearWhite(pixel * 4)) continue;
+    seen[pixel] = 1;
+    const x = pixel % info.width, y = Math.floor(pixel / info.width);
+    if (x > 0) queue.push(pixel - 1);
+    if (x + 1 < info.width) queue.push(pixel + 1);
+    if (y > 0) queue.push(pixel - info.width);
+    if (y + 1 < info.height) queue.push(pixel + info.width);
+  }
+  for (let i = 0; i < seen.length; i++) if (seen[i]) data[i * 4 + 3] = 0;
+  const cutout = await sharp(data, { raw: info }).resize({ width: 1060, height: 1060, fit: 'inside' }).png().toBuffer();
+  return sharp(backgroundPath)
+    .resize(1240, 1240)
+    .composite([{ input: cutout, gravity: 'center' }])
+    .webp({ quality: 92 })
+    .toBuffer();
 }
 
 async function main() {
@@ -100,10 +132,10 @@ async function main() {
 
     const response = await fetch(source);
     if (!response.ok) return null;
-    const buffer = Buffer.from(await response.arrayBuffer());
+    const buffer = await processRemoteImage(Buffer.from(await response.arrayBuffer()));
     const hash = createHash('sha1').update(source).digest('hex').slice(0, 12);
     const safeName = localName || `source-${hash}.webp`;
-    const storagePath = `products/online/legacy/${hash}-${safeName}`;
+    const storagePath = `products/online/processed-legacy/${hash}-${safeName}`;
     const result = await supabase.storage.from(bucket).upload(storagePath, buffer, {
       contentType: response.headers.get('content-type') || 'image/webp',
       upsert: true,

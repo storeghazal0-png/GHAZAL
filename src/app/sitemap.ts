@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db';
 
 // أنواع الصفحات المُدرجة في الـ sitemap
-const BASE_URL = 'https://ghazal.jo';
+const BASE_URL = 'https://www.ghazal-mackup.com';
 
 export default async function sitemap() {
   const now = new Date();

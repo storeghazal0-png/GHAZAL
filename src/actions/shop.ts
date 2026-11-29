@@ -25,8 +25,9 @@ export async function getPaginatedProducts({
 }) {
   try {
     const where: any = { 
-      isVisible: true, 
-      channel: { in: ['ONLINE', 'SHARED'] },
+      // Products marked visible are available in the unified storefront.
+      // POS/ONLINE/SHARED are operational channels, not visibility gates.
+      isVisible: true,
       category: {
         isActive: true
       }
@@ -145,7 +146,7 @@ export async function getPaginatedProducts({
 
     // Only use mock catalog fallback if the database connection failed
     if (!dbSuccess) {
-      let filtered = COSMETICS_CATALOG.filter(p => !p.isPOSOnly && p.channel !== 'POS');
+      let filtered = COSMETICS_CATALOG;
 
       if (categoryId) {
         const normalizedCategory = 

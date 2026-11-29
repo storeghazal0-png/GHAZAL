@@ -12,7 +12,7 @@ import { getSynchronizedCategories } from '@/actions/categories';
 
 export const revalidate = 60;
 
-const BASE_URL = 'https://ghazal.jo';
+const BASE_URL = 'https://www.ghazal-mackup.com';
 
 // In-memory cache for static lookup metadata (genders, fragrance families)
 let cachedGenders: any[] | null = null;
@@ -110,10 +110,10 @@ export default async function ShopPage({
   let dbSuccess = false;
 
   try {
-    // Build prisma where clause (Online storefront queries active products assigned to ONLINE or SHARED channels)
+    // Build the unified storefront query; channel controls operations, while
+    // isVisible controls whether a product is published.
     const where: any = { 
       isVisible: true,
-      channel: { in: ['ONLINE', 'SHARED'] },
       category: {
         isActive: true
       }
@@ -161,6 +161,7 @@ export default async function ShopPage({
         select: {
           id: true,
           slug: true,
+          variantType: true,
           nameAr: true,
           nameEn: true,
           shortDescription: true,
@@ -176,6 +177,7 @@ export default async function ShopPage({
               id: true,
               size: true,
               shade: true,
+              colorName: true,
               colorHex: true,
               price: true,
               compareAt: true,

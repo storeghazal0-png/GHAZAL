@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 
 export default function robots(): MetadataRoute.Robots {
-  const BASE_URL = 'https://ghazal.jo';
+  const BASE_URL = 'https://www.ghazal-mackup.com';
 
   return {
     rules: [

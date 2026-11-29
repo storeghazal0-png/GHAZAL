@@ -1,6 +1,6 @@
 const https = require('https');
 
-const BASE_URL = 'https://ghazal-1.storeghazal0.workers.dev';
+const BASE_URL = 'https://www.ghazal-mackup.com';
 
 function requestUrl(path, method = 'GET') {
   return new Promise((resolve) => {

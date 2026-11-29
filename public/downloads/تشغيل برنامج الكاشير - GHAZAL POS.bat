@@ -30,5 +30,5 @@ if exist "%~dp0public\downloads\GHAZAL-POS-Setup.exe" (
 )
 
 echo جاري فتح نقطة البيع السحابية عبر المتصفح الافتراضي...
-start "" "https://ghazal-store-jo.netlify.app/pos/cashier"
+start "" "https://www.ghazal-mackup.com/pos/cashier"
 exit /b

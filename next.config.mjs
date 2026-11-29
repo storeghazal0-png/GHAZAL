@@ -18,6 +18,8 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: '100mb',
       allowedOrigins: [
+        'www.ghazal-mackup.com',
+        'ghazal-mackup.com',
         'localhost:3000',
         '127.0.0.1:3000',
         '0.0.0.0:3000',

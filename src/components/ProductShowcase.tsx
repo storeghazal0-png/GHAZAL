@@ -51,10 +51,13 @@ export function ProductShowcase({
   const distinctShades = new Set(variants.map(v => v.shade).filter(Boolean));
   const distinctScents = new Set(variants.map(v => v.scent || v.colorName).filter(Boolean));
   const distinctSizes = new Set(variants.map(v => v.size).filter(s => s && s !== 'Standard' && s !== 'افتراضي' && s !== 'قياسي'));
+  const declaredVariantType = product?.variantType;
 
   const hasShades = distinctShades.size > 0 || variants.some(v => Boolean(v.colorHex));
-  const hasScents = distinctScents.size > 0;
-  const hasSizes = distinctSizes.size > 1 || (distinctSizes.size === 1 && !hasShades && !hasScents && variants.length > 1);
+  const hasScents = declaredVariantType === 'SCENT' || distinctScents.size > 0;
+  const hasSizes = declaredVariantType === 'SIZE'
+    ? distinctSizes.size > 0 || variants.length > 1
+    : !declaredVariantType && (distinctSizes.size > 1 || (distinctSizes.size === 1 && !hasShades && !hasScents && variants.length > 1));
   const hasGenericVariants = !hasShades && !hasScents && !hasSizes && variants.length > 1;
 
   const handleSelectVariant = (v: Variant) => {
