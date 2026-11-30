@@ -15,12 +15,14 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
   const [isLoading, setIsLoading] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [printerNames, setPrinterNames] = useState<string[]>([]);
+  const [printerMetadata, setPrinterMetadata] = useState<any>(null);
   const [testMessage, setTestMessage] = useState('');
+  const [diagnostics, setDiagnostics] = useState<any>(null);
 
   useEffect(() => {
     const api = (window as any).electronAPI;
     if (!api?.getPrinters) return;
-    api.getPrinters().then((printers: Array<{ name?: string }>) => setPrinterNames(printers.map(p => p.name || '').filter(Boolean))).catch(() => {});
+    api.getPrinters().then((printers: Array<{ name?: string; windows?: any }>) => { setPrinterNames(printers.map(p => p.name || '').filter(Boolean)); const selected = printers.find(p => p.name === initialSettings.printerName) || printers[0]; setPrinterMetadata(selected?.windows || null); }).catch(() => {});
   }, []);
 
   const handleTestPrint = async () => {
@@ -62,6 +64,12 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
     } finally { setIsLoading(false); }
   };
 
+  const handleDiagnostics = async () => {
+    const api = (window as any).electronAPI;
+    if (!api?.getPrinterDiagnostics) { setDiagnostics({ error: 'التشخيص التفصيلي متاح داخل تطبيق EXE فقط.' }); return; }
+    setDiagnostics(await api.getPrinterDiagnostics(settings.printerName || undefined));
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -96,6 +104,21 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
             <h1 className="text-2xl font-black text-zinc-900 font-heading">
               إعدادات الإيصالات والملصقات (Printing & Labels)
             </h1>
+          </div>
+
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+            <div className="font-black text-amber-900">محرك الطباعة الفعلي</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setSettings(s => ({ ...s, printEngine: 'windows' }))} className={`rounded-xl border p-2 font-bold ${settings.printEngine === 'windows' ? 'bg-zinc-900 text-white' : 'bg-white'}`}>Windows Printing</button>
+              <button type="button" onClick={() => setSettings(s => ({ ...s, printEngine: 'escpos' }))} className={`rounded-xl border p-2 font-bold ${settings.printEngine === 'escpos' ? 'bg-emerald-700 text-white' : 'bg-white'}`}>ESC/POS Raster</button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="font-bold">DPI<input type="number" min={72} max={600} value={settings.printerDpi} onChange={e => setSettings(s => ({ ...s, printerDpi: Number(e.target.value) }))} className="mt-1 w-full rounded-xl border p-2" /></label>
+              <label className="font-bold">عرض الطباعة بالنقاط<input type="number" min={384} max={832} step={8} value={settings.printableWidthDots} onChange={e => setSettings(s => ({ ...s, printableWidthDots: Number(e.target.value) }))} className="mt-1 w-full rounded-xl border p-2" /></label>
+              <label className="font-bold">Feed Lines<input type="number" min={0} max={20} value={settings.feedLines} onChange={e => setSettings(s => ({ ...s, feedLines: Number(e.target.value) }))} className="mt-1 w-full rounded-xl border p-2" /></label>
+              <label className="flex items-center gap-2 rounded-xl border bg-white p-2 font-bold"><input type="checkbox" checked={settings.autoCutter} onChange={e => setSettings(s => ({ ...s, autoCutter: e.target.checked }))} /> Auto Cutter</label>
+            </div>
+            <p className="text-[11px] text-amber-800">ESC/POS يتجاوز أبعاد صفحات المتصفح ويرسل صورة Raster خاماً إلى Windows RAW Spooler. يتطلب تعريفاً يقبل RAW وأمراً للقص.</p>
           </div>
           <p className="text-xs text-zinc-500">
             تخصيص شكل ومقاس الإيصال الحراري 80mm/58mm، طباعة الباركود، وقوالب ملصقات المنتجات
@@ -149,6 +172,7 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
           <div className="grid grid-cols-2 gap-3">
             <label className="block font-bold text-zinc-700">اسم الطابعة في Windows:
               {printerNames.length > 0 ? <select value={settings.printerName || ''} onChange={e => setSettings(s => ({ ...s, printerName: e.target.value }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl"><option value="">الطابعة الافتراضية / اكتشاف تلقائي</option>{printerNames.map(name => <option key={name} value={name}>{name}</option>)}</select> : <input value={settings.printerName || ''} onChange={e => setSettings(s => ({ ...s, printerName: e.target.value }))} placeholder="اكتب اسم الطابعة كما يظهر في Windows" className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" />}
+              {printerMetadata && <span className="mt-1 block text-[10px] text-zinc-500" dir="ltr">Driver: {printerMetadata.DriverName || '—'} · Port: {printerMetadata.PortName || '—'}</span>}
             </label>
             <label className="block font-bold text-zinc-700">عرض المحتوى (مم):
               <input type="number" min={30} max={settings.receiptPaperWidth === '58mm' ? 58 : 80} step="0.5" value={settings.receiptContentWidthMm} onChange={e => setSettings(s => ({ ...s, receiptContentWidthMm: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" />
@@ -159,6 +183,7 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
             <label className="block font-bold text-zinc-700">نسبة التكبير (%):<input type="number" min={70} max={130} step="1" value={Math.round(settings.receiptScale * 100)} onChange={e => setSettings(s => ({ ...s, receiptScale: Number(e.target.value) / 100 }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
           </div>
           <div className="flex items-center gap-3"><button type="button" onClick={handleTestPrint} disabled={isLoading} className="px-4 py-2 rounded-xl bg-zinc-900 text-white font-bold disabled:opacity-50">اختبار الطباعة (1، 5، 20، 50 منتجاً)</button><span className="text-zinc-600">{testMessage}</span></div>
+          <div className="flex items-center gap-3"><button type="button" onClick={handleDiagnostics} className="px-4 py-2 rounded-xl border border-slate-300 bg-white font-bold">Print Diagnostics</button>{diagnostics && <pre className="max-w-full overflow-auto rounded-xl bg-slate-950 p-3 text-[10px] text-emerald-300" dir="ltr">{JSON.stringify(diagnostics, null, 2)}</pre>}</div>
 
           <div>
             <label className="block font-bold text-zinc-700 mb-1">الترويسة العلوية للإيصال (اسم المحل):</label>

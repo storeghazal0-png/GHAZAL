@@ -1,8 +1,12 @@
 import { app, BrowserWindow, ipcMain, globalShortcut, dialog } from 'electron';
 import path from 'path';
 import fs from 'fs';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { ThermalPrinterService } from './printer-service';
+import { EscPosPrinterService } from './escpos-printer-service';
 import { DeviceConfig, PrintReceiptPayload } from './preload';
+const execFileAsync = promisify(execFile);
 
 // Hardware Acceleration & High-Performance Flags for Maximum Speed
 app.commandLine.appendSwitch('ignore-certificate-errors', 'true');
@@ -25,6 +29,11 @@ const DEFAULT_CONFIG: DeviceConfig = {
   serverUrl: 'https://www.ghazal-mackup.com/pos/cashier',
   printerName: '',
   autoKickDrawer: true,
+  printEngine: 'windows',
+  printerDpi: 203,
+  printableWidthDots: 576,
+  feedLines: 4,
+  autoCutter: true,
 };
 
 function loadConfig(): DeviceConfig {
@@ -341,7 +350,28 @@ ipcMain.handle('save-device-config', async (_event, cfg: DeviceConfig) => {
 
 ipcMain.handle('get-system-printers', async () => {
   if (!mainWindow) return [];
-  return await mainWindow.webContents.getPrintersAsync();
+  const electronPrinters = await mainWindow.webContents.getPrintersAsync();
+  let windowsPrinters: any[] = [];
+  try {
+    const result = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,Type,Shared,WorkOffline | ConvertTo-Json -Compress'], { windowsHide: true });
+    const parsed = JSON.parse(result.stdout || '[]');
+    windowsPrinters = Array.isArray(parsed) ? parsed : [parsed];
+  } catch (error) { console.warn('Windows printer metadata unavailable:', error); }
+  return electronPrinters.map((printer: any) => ({ ...printer, windows: windowsPrinters.find((p: any) => p.Name === printer.name) || null }));
+});
+
+ipcMain.handle('printer-diagnostics', async (_event, requestedName?: string) => {
+  const config = loadConfig();
+  const selectedName = requestedName || config.printerName || '';
+  const printers = mainWindow ? await mainWindow.webContents.getPrintersAsync() : [];
+  let windows: any[] = [];
+  try {
+    const result = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,Type,Shared,WorkOffline | ConvertTo-Json -Compress'], { windowsHide: true });
+    const parsed = JSON.parse(result.stdout || '[]'); windows = Array.isArray(parsed) ? parsed : [parsed];
+  } catch (error) { windows = [{ error: error instanceof Error ? error.message : String(error) }]; }
+  const electron = printers.find((p: any) => p.name === selectedName) || printers[0] || null;
+  const win = windows.find((p: any) => p.Name === selectedName) || windows.find((p: any) => electron && p.Name === electron.name) || null;
+  return { selectedName, engine: config.printEngine || 'windows', electron, windows: win, allWindowsPrinters: windows, pageSizeUnits: 'microns', expected: { paper: config.printableWidthDots === 512 ? '58/80mm variable' : '80mm / 72mm printable', dpi: config.printerDpi || 203, printableWidthDots: config.printableWidthDots || 576 } };
 });
 
 ipcMain.handle('print-receipt', async (_event, payload: PrintReceiptPayload) => {
@@ -385,6 +415,11 @@ ipcMain.handle('print-receipt', async (_event, payload: PrintReceiptPayload) => 
     }
   }
 
+  const engine = payload.settings?.printEngine || config.printEngine || 'windows';
+  if (engine === 'escpos') {
+    if (!targetPrinter) return { success: false, error: 'يجب اختيار اسم طابعة Windows لاستخدام ESC/POS RAW' };
+    return await EscPosPrinterService.print(payload, targetPrinter);
+  }
   return await ThermalPrinterService.printThermalReceipt(payload, targetPrinter);
 });
 

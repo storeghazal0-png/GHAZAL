@@ -20,6 +20,7 @@ export interface PrintReceiptPayload {
   amountTenderedFils?: number;
   changeDueFils?: number;
   settings?: {
+    printEngine?: 'windows' | 'escpos';
     receiptPaperWidth?: '80mm' | '58mm';
     receiptContentWidthMm?: number;
     receiptOffsetXmm?: number;
@@ -27,6 +28,12 @@ export interface PrintReceiptPayload {
     receiptFontSize?: number;
     receiptScale?: number;
     printerName?: string;
+    printerDriverName?: string;
+    printerPortName?: string;
+    printerDpi?: number;
+    printableWidthDots?: number;
+    feedLines?: number;
+    autoCutter?: boolean;
     showShopLogo?: boolean;
     receiptHeader?: string;
     shopSubtitle?: string;
@@ -42,6 +49,11 @@ export interface DeviceConfig {
   serverUrl: string;
   printerName?: string;
   autoKickDrawer: boolean;
+  printEngine?: 'windows' | 'escpos';
+  printerDpi?: number;
+  printableWidthDots?: number;
+  feedLines?: number;
+  autoCutter?: boolean;
 }
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -57,6 +69,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Printer List
   getPrinters: (): Promise<any[]> => ipcRenderer.invoke('get-system-printers'),
+  getPrinterDiagnostics: (printerName?: string): Promise<any> => ipcRenderer.invoke('printer-diagnostics', printerName),
 
   // App Controls
   toggleFullscreen: (): Promise<void> => ipcRenderer.invoke('toggle-fullscreen'),

@@ -471,6 +471,7 @@ export async function deletePromotion(id: string) {
 // RESILIENT & DATABASE-PERSISTED PRINTING & LABEL SETTINGS (إعدادات الإيصالات والملصقات)
 // ====================================================================
 export interface PrintingSettingsRecord {
+  printEngine: 'windows' | 'escpos';
   receiptPaperWidth: '80mm' | '58mm';
   receiptContentWidthMm: number;
   receiptOffsetXmm: number;
@@ -478,6 +479,12 @@ export interface PrintingSettingsRecord {
   receiptFontSize: number;
   receiptScale: number;
   printerName: string;
+  printerDriverName?: string;
+  printerPortName?: string;
+  printerDpi: number;
+  printableWidthDots: number;
+  feedLines: number;
+  autoCutter: boolean;
   showShopLogo: boolean;
   receiptHeader: string;
   shopSubtitle?: string;
@@ -493,6 +500,7 @@ export interface PrintingSettingsRecord {
 }
 
 const defaultPrintingSettings: PrintingSettingsRecord = {
+  printEngine: 'windows',
   receiptPaperWidth: '80mm',
   receiptContentWidthMm: 72,
   receiptOffsetXmm: 0,
@@ -500,6 +508,12 @@ const defaultPrintingSettings: PrintingSettingsRecord = {
   receiptFontSize: 11,
   receiptScale: 1,
   printerName: '',
+  printerDriverName: '',
+  printerPortName: '',
+  printerDpi: 203,
+  printableWidthDots: 576,
+  feedLines: 4,
+  autoCutter: true,
   showShopLogo: true,
   receiptHeader: 'محل غزل للمكياج والعناية',
   shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',

@@ -267,6 +267,7 @@ export function POSCashierWorkspace({
   const [offlineQueueCount, setOfflineQueueCount] = useState<number>(0);
   const [offlineQueueList, setOfflineQueueList] = useState<OfflineSaleItem[]>([]);
   const [isOfflineQueueModalOpen, setIsOfflineQueueModalOpen] = useState<boolean>(false);
+  const [printerDiagnostics, setPrinterDiagnostics] = useState<any>(null);
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
   const [isSyncingWithAdmin, setIsSyncingWithAdmin] = useState<boolean>(false);
   const [cachedCatalog, setCachedCatalog] = useState<ProductItem[]>(products || []);
@@ -288,6 +289,7 @@ export function POSCashierWorkspace({
   const [printingSettings, setPrintingSettings] = useState<PrintingSettingsRecord>(() => {
     if (initialPrintingSettings) {
       return {
+        printEngine: initialPrintingSettings.printEngine || 'windows',
         receiptPaperWidth: initialPrintingSettings.receiptPaperWidth || '80mm',
         receiptContentWidthMm: initialPrintingSettings.receiptContentWidthMm || (initialPrintingSettings.receiptPaperWidth === '58mm' ? 52 : 72),
         receiptOffsetXmm: initialPrintingSettings.receiptOffsetXmm ?? 0,
@@ -295,6 +297,12 @@ export function POSCashierWorkspace({
         receiptFontSize: initialPrintingSettings.receiptFontSize || 11,
         receiptScale: initialPrintingSettings.receiptScale || 1,
         printerName: initialPrintingSettings.printerName || '',
+        printerDriverName: initialPrintingSettings.printerDriverName || '',
+        printerPortName: initialPrintingSettings.printerPortName || '',
+        printerDpi: initialPrintingSettings.printerDpi || 203,
+        printableWidthDots: initialPrintingSettings.printableWidthDots || 576,
+        feedLines: initialPrintingSettings.feedLines ?? 4,
+        autoCutter: initialPrintingSettings.autoCutter !== false,
         showShopLogo: initialPrintingSettings.showShopLogo !== false,
         receiptHeader: initialPrintingSettings.receiptHeader || 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
         shopSubtitle: initialPrintingSettings.shopSubtitle || 'غزل لمستحضرات التجميل والعناية الشخصية',
@@ -310,6 +318,7 @@ export function POSCashierWorkspace({
       };
     }
     return {
+      printEngine: 'windows',
       receiptPaperWidth: '80mm',
       receiptContentWidthMm: 72,
       receiptOffsetXmm: 0,
@@ -317,6 +326,12 @@ export function POSCashierWorkspace({
       receiptFontSize: 11,
       receiptScale: 1,
       printerName: '',
+      printerDriverName: '',
+      printerPortName: '',
+      printerDpi: 203,
+      printableWidthDots: 576,
+      feedLines: 4,
+      autoCutter: true,
       showShopLogo: true,
       receiptHeader: 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
       shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',
@@ -5527,6 +5542,21 @@ export function POSCashierWorkspace({
                     />
                     <div className="w-11 h-6 bg-zinc-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-black" />
                   </label>
+                </div>
+
+                {/* Thermal Receipt Specifications */}
+                <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50 space-y-3">
+                  <h4 className="font-black text-amber-900">محرك الطباعة وتشخيص جهاز Windows</h4>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'windows' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'windows' ? 'bg-zinc-900 text-white' : 'bg-white'}`}>Windows Printing</button>
+                    <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'escpos' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'escpos' ? 'bg-emerald-700 text-white' : 'bg-white'}`}>ESC/POS Raster</button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="font-bold">DPI<input type="number" value={printingSettings.printerDpi} onChange={e => setPrintingSettings(s => ({ ...s, printerDpi: Number(e.target.value) }))} className="mt-1 w-full rounded-xl border p-2" /></label>
+                    <label className="font-bold">Printable dots<input type="number" step="8" value={printingSettings.printableWidthDots} onChange={e => setPrintingSettings(s => ({ ...s, printableWidthDots: Number(e.target.value) }))} className="mt-1 w-full rounded-xl border p-2" /></label>
+                  </div>
+                  <div className="flex gap-2"><button type="button" onClick={async () => { const api = (window as any).electronAPI; setPrinterDiagnostics(api?.getPrinterDiagnostics ? await api.getPrinterDiagnostics(printingSettings.printerName || undefined) : { error: 'شغّل التطبيق داخل EXE' }); }} className="rounded-xl border bg-white px-3 py-2 font-bold">Print Diagnostics</button><button type="button" onClick={() => setPrintingSettings(s => ({ ...s, feedLines: 4, autoCutter: true }))} className="rounded-xl border bg-white px-3 py-2 font-bold">إعادة إعداد القص والتغذية</button></div>
+                  {printerDiagnostics && <pre className="max-h-40 overflow-auto rounded-xl bg-slate-950 p-2 text-[9px] text-emerald-300" dir="ltr">{JSON.stringify(printerDiagnostics, null, 2)}</pre>}
                 </div>
 
                 {/* Thermal Receipt Specifications */}
