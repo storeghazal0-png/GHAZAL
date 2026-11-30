@@ -7,13 +7,14 @@ import {
   Boxes, Plus, Search, Calendar, FileText, CheckCircle2, 
   Clock, Archive, AlertCircle, Trash2, ArrowUpRight, 
   TrendingUp, DollarSign, Layers, ShieldCheck, Printer,
-  RefreshCw, X, Loader2, Sparkles, Filter
+  RefreshCw, X, Loader2, Sparkles, Filter, Camera
 } from 'lucide-react';
 import { 
   createInventoryCountAction, 
   deleteInventoryCountAction,
   createInventoryCountRevisionAction 
 } from '@/actions/inventory-counts';
+import { CameraBarcodeScannerModal } from '@/components/CameraBarcodeScannerModal';
 
 interface InventoryCountItemSummary {
   id: string;
@@ -51,6 +52,22 @@ export default function InventoryCountsClient({ initialCounts }: { initialCounts
   const [counts, setCounts] = useState<InventoryCountItemSummary[]>(initialCounts || []);
   const [activeTab, setActiveTab] = useState<'ALL' | 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'ARCHIVED'>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  
+  // Camera Barcode Scanner state
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+
+  const handleCameraScan = (scannedCode: string) => {
+    const code = scannedCode.trim();
+    if (!code) return;
+
+    // Check if there is an active draft or in-review count
+    const activeDraft = counts.find(c => c.status === 'DRAFT' || c.status === 'IN_REVIEW');
+    if (activeDraft) {
+      router.push(`/admin/inventory-counts/${activeDraft.id}/edit`);
+    } else {
+      setSearchTerm(code);
+    }
+  };
   
   // Create Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -305,24 +322,37 @@ export default function InventoryCountsClient({ initialCounts }: { initialCounts
             </button>
           </div>
 
-          {/* Search Box */}
-          <div className="relative min-w-[240px]">
-            <Search className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              placeholder="البحث برقم الجرد أو العنوان..."
-              className="w-full h-10 pr-9 pl-4 text-xs font-bold rounded-xl border border-zinc-200 bg-zinc-50 focus:bg-white focus:border-[#E6007E] focus:outline-none transition"
-            />
-            {searchTerm && (
-              <button
-                onClick={() => setSearchTerm('')}
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 p-1"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          {/* Search Box & Camera Scan */}
+          <div className="flex items-center gap-2 min-w-[280px]">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                placeholder="البحث برقم الجرد أو العنوان أو الباركود..."
+                className="w-full h-10 pr-9 pl-8 text-xs font-bold rounded-xl border border-zinc-200 bg-zinc-50 focus:bg-white focus:border-[#E6007E] focus:outline-none transition"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 p-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsCameraOpen(true)}
+              className="h-10 px-3.5 rounded-xl bg-gradient-to-r from-[#E6007E] to-[#C4006B] text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-pink-600/20 hover:brightness-105 active:scale-95 transition cursor-pointer shrink-0"
+              title="مسح باركود بالكاميرا للبحث أو فتح الجرد النشط"
+            >
+              <Camera className="w-4 h-4" />
+              <span className="hidden sm:inline">مسح بالكاميرا</span>
+            </button>
           </div>
         </div>
 
@@ -658,6 +688,14 @@ export default function InventoryCountsClient({ initialCounts }: { initialCounts
           </div>
         </div>
       )}
+
+      {/* Camera Barcode Scanner Modal */}
+      <CameraBarcodeScannerModal
+        isOpen={isCameraOpen}
+        onClose={() => setIsCameraOpen(false)}
+        onScan={handleCameraScan}
+        title="مسح وقراءة باركود المنتج بالكاميرا"
+      />
     </div>
   );
 }

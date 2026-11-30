@@ -2,6 +2,7 @@ import React from 'react';
 import { requireAdmin } from '@/lib/dal';
 import { getInventoryCountByIdAction } from '@/actions/inventory-counts';
 import { notFound, redirect } from 'next/navigation';
+import { AdminSidebar } from '@/components/AdminSidebar';
 import InventoryCountEditorClient from './InventoryCountEditorClient';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,7 @@ export default async function InventoryCountEditPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const { id } = await params;
   const res = await getInventoryCountByIdAction(id);
 
@@ -24,5 +25,12 @@ export default async function InventoryCountEditPage({
     redirect(`/admin/inventory-counts/${id}`);
   }
 
-  return <InventoryCountEditorClient initialCount={res.count} />;
+  return (
+    <div className="flex flex-col md:flex-row h-screen bg-[var(--color-ivory-100)] overflow-hidden" dir="rtl">
+      <AdminSidebar employeeName={session.employee.name} roleName={session?.employee?.role?.name || "ADMIN"} />
+      <main className="flex-1 overflow-y-auto w-full max-w-full">
+        <InventoryCountEditorClient initialCount={res.count} />
+      </main>
+    </div>
+  );
 }

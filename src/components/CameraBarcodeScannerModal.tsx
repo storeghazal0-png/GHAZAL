@@ -23,6 +23,7 @@ interface Props {
   onClose: () => void;
   onScan: (barcode: string) => void;
   title?: string;
+  allowContinuous?: boolean;
 }
 
 // 1. Retail 1D & 2D formats for ZXing (restricting formats avoids wasted CPU cycles on irrelevant symbologies)
@@ -77,7 +78,8 @@ export function CameraBarcodeScannerModal({
   isOpen,
   onClose,
   onScan,
-  title = 'مسح وقراءة باركود المنتج بالكاميرا'
+  title = 'مسح وقراءة باركود المنتج بالكاميرا',
+  allowContinuous = false
 }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const readerRef = useRef<BrowserMultiFormatReader | null>(null);
@@ -96,6 +98,7 @@ export function CameraBarcodeScannerModal({
   const [scanEngine, setScanEngine] = useState<'hardware' | 'zxing'>('zxing');
   const [hasTorch, setHasTorch] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [isContinuous, setIsContinuous] = useState(false);
 
   // Play crisp dual-harmonic audio beep feedback
   const playBeep = useCallback(() => {
@@ -191,20 +194,32 @@ export function CameraBarcodeScannerModal({
       } catch {}
     }
 
-    // Freeze video display temporarily so user sees what was captured
-    if (videoRef.current) {
-      try {
-        videoRef.current.pause();
-      } catch {}
-    }
-
-    // Deliver result smoothly after visual confirmation
-    setTimeout(() => {
-      stopScanning();
+    if (isContinuous) {
+      // In continuous mode: pass the scanned barcode immediately and pause briefly before next scan
       onScan(codeText);
-      onClose();
-    }, 450);
-  }, [playBeep, stopScanning, onScan, onClose]);
+      setTimeout(() => {
+        setScannedCode(null);
+        isScannedRef.current = false;
+        if (videoRef.current) {
+          videoRef.current.play().catch(() => {});
+        }
+      }, 1200);
+    } else {
+      // Freeze video display temporarily so user sees what was captured
+      if (videoRef.current) {
+        try {
+          videoRef.current.pause();
+        } catch {}
+      }
+
+      // Deliver result smoothly after visual confirmation
+      setTimeout(() => {
+        stopScanning();
+        onScan(codeText);
+        onClose();
+      }, 450);
+    }
+  }, [playBeep, stopScanning, onScan, onClose, isContinuous]);
 
   // Toggle flashlight / torch if supported by camera track
   const toggleTorch = useCallback(async () => {
@@ -458,9 +473,9 @@ export function CameraBarcodeScannerModal({
       <div className="bg-zinc-950 text-white rounded-3xl max-w-lg w-full p-4 sm:p-6 shadow-2xl border border-zinc-800 animate-fade-in relative space-y-4">
         
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
+        <div className="flex items-center justify-between pb-3 border-b border-zinc-800 gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#E6007E] to-pink-500 flex items-center justify-center text-white shadow-md shadow-pink-500/25">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#E6007E] to-pink-500 flex items-center justify-center text-white shadow-md shadow-pink-500/25 shrink-0">
               <Camera className="w-5 h-5" />
             </div>
             <div>
@@ -474,17 +489,35 @@ export function CameraBarcodeScannerModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              stopScanning();
-              onClose();
-            }}
-            className="p-1.5 hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white transition cursor-pointer"
-            title="إغلاق"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {allowContinuous && (
+              <button
+                type="button"
+                onClick={() => setIsContinuous(prev => !prev)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
+                  isContinuous
+                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-sm shadow-emerald-500/20'
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
+                }`}
+                title="تفعيل القراءة المتتالية دون إغلاق النافذة"
+              >
+                <span className={`w-2 h-2 rounded-full ${isContinuous ? 'bg-emerald-400 animate-ping' : 'bg-zinc-600'}`} />
+                <span>{isContinuous ? 'مسح متتابع: نشط' : 'مسح متتابع'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                stopScanning();
+                onClose();
+              }}
+              className="p-1.5 hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white transition cursor-pointer"
+              title="إغلاق"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Camera Viewport */}
