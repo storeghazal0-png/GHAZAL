@@ -20,7 +20,7 @@ export interface PrintReceiptPayload {
   amountTenderedFils?: number;
   changeDueFils?: number;
   settings?: {
-    printEngine?: 'windows' | 'escpos';
+    printEngine?: 'windows' | 'windows-normal' | 'windows-silent' | 'escpos';
     receiptPaperWidth?: '80mm' | '58mm';
     receiptContentWidthMm?: number;
     receiptOffsetXmm?: number;
@@ -49,7 +49,7 @@ export interface DeviceConfig {
   serverUrl: string;
   printerName?: string;
   autoKickDrawer: boolean;
-  printEngine?: 'windows' | 'escpos';
+  printEngine?: 'windows' | 'windows-normal' | 'windows-silent' | 'escpos';
   printerDpi?: number;
   printableWidthDots?: number;
   feedLines?: number;
@@ -64,6 +64,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Hardware APIs
   printReceipt: (payload: PrintReceiptPayload): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('print-receipt', payload),
+  printerTest: (kind: string, printerName?: string, settings?: PrintReceiptPayload['settings']): Promise<any> =>
+    ipcRenderer.invoke('printer-test', { kind, printerName, settings }),
+  exportReceiptPdf: (payload: PrintReceiptPayload): Promise<{ success: boolean; path?: string; error?: string }> =>
+    ipcRenderer.invoke('export-receipt-pdf', payload),
 
   openCashDrawer: (): Promise<boolean> => ipcRenderer.invoke('open-cash-drawer'),
 

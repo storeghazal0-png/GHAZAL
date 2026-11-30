@@ -268,6 +268,7 @@ export function POSCashierWorkspace({
   const [offlineQueueList, setOfflineQueueList] = useState<OfflineSaleItem[]>([]);
   const [isOfflineQueueModalOpen, setIsOfflineQueueModalOpen] = useState<boolean>(false);
   const [printerDiagnostics, setPrinterDiagnostics] = useState<any>(null);
+  const [desktopVersion, setDesktopVersion] = useState<string>('web');
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
   const [isSyncingWithAdmin, setIsSyncingWithAdmin] = useState<boolean>(false);
   const [cachedCatalog, setCachedCatalog] = useState<ProductItem[]>(products || []);
@@ -346,6 +347,11 @@ export function POSCashierWorkspace({
       autoPrintReceipt: true
     };
   });
+
+  useEffect(() => {
+    const api = (window as any).electronAPI;
+    if (api?.getAppVersion) api.getAppVersion().then((v: string) => setDesktopVersion(v)).catch(() => {});
+  }, []);
 
   // 0. Register Service Worker for seamless offline operation (PWA Cache)
   useEffect(() => {
@@ -5547,15 +5553,16 @@ export function POSCashierWorkspace({
                 {/* Thermal Receipt Specifications */}
                 <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50 space-y-3">
                   <h4 className="font-black text-amber-900">محرك الطباعة وتشخيص جهاز Windows</h4>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'windows' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'windows' ? 'bg-zinc-900 text-white' : 'bg-white'}`}>Windows Printing</button>
+                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                     <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'windows-normal' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'windows-normal' || printingSettings.printEngine === 'windows' ? 'bg-zinc-900 text-white' : 'bg-white'}`}>Windows Normal</button>
+                     <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'windows-silent' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'windows-silent' ? 'bg-zinc-700 text-white' : 'bg-white'}`}>Windows Silent</button>
                     <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'escpos' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'escpos' ? 'bg-emerald-700 text-white' : 'bg-white'}`}>ESC/POS Raster</button>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="font-bold">DPI<input type="number" value={printingSettings.printerDpi} onChange={e => setPrintingSettings(s => ({ ...s, printerDpi: Number(e.target.value) }))} className="mt-1 w-full rounded-xl border p-2" /></label>
                     <label className="font-bold">Printable dots<input type="number" step="8" value={printingSettings.printableWidthDots} onChange={e => setPrintingSettings(s => ({ ...s, printableWidthDots: Number(e.target.value) }))} className="mt-1 w-full rounded-xl border p-2" /></label>
                   </div>
-                  <div className="flex gap-2"><button type="button" onClick={async () => { const api = (window as any).electronAPI; setPrinterDiagnostics(api?.getPrinterDiagnostics ? await api.getPrinterDiagnostics(printingSettings.printerName || undefined) : { error: 'شغّل التطبيق داخل EXE' }); }} className="rounded-xl border bg-white px-3 py-2 font-bold">Print Diagnostics</button><button type="button" onClick={() => setPrintingSettings(s => ({ ...s, feedLines: 4, autoCutter: true }))} className="rounded-xl border bg-white px-3 py-2 font-bold">إعادة إعداد القص والتغذية</button></div>
+                   <div className="flex flex-wrap gap-2"><span className="rounded-xl bg-zinc-100 px-3 py-2 font-mono text-[11px]">EXE v{desktopVersion}</span><button type="button" onClick={async () => { const api = (window as any).electronAPI; setPrinterDiagnostics(api?.getPrinterDiagnostics ? await api.getPrinterDiagnostics(printingSettings.printerName || undefined) : { error: 'شغّل التطبيق داخل EXE' }); }} className="rounded-xl border bg-white px-3 py-2 font-bold">Print Diagnostics</button><button type="button" onClick={() => setPrintingSettings(s => ({ ...s, feedLines: 4, autoCutter: true }))} className="rounded-xl border bg-white px-3 py-2 font-bold">إعادة إعداد القص والتغذية</button></div>
                   {printerDiagnostics && <pre className="max-h-40 overflow-auto rounded-xl bg-slate-950 p-2 text-[9px] text-emerald-300" dir="ltr">{JSON.stringify(printerDiagnostics, null, 2)}</pre>}
                 </div>
 

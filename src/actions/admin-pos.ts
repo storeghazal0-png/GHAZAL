@@ -471,7 +471,7 @@ export async function deletePromotion(id: string) {
 // RESILIENT & DATABASE-PERSISTED PRINTING & LABEL SETTINGS (إعدادات الإيصالات والملصقات)
 // ====================================================================
 export interface PrintingSettingsRecord {
-  printEngine: 'windows' | 'escpos';
+  printEngine: 'windows' | 'windows-normal' | 'windows-silent' | 'escpos';
   receiptPaperWidth: '80mm' | '58mm';
   receiptContentWidthMm: number;
   receiptOffsetXmm: number;

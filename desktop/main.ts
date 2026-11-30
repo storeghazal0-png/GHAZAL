@@ -23,6 +23,10 @@ app.commandLine.appendSwitch('renderer-process-limit', '8');
 app.commandLine.appendSwitch('high-dpi-support', '1');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'ghazal-pos-config.json');
+const PRINT_LOG_PATH = path.join(app.getPath('userData'), 'ghazal-print-diagnostics.jsonl');
+function logPrintEvent(event: Record<string, unknown>) {
+  try { fs.appendFileSync(PRINT_LOG_PATH, JSON.stringify({ timestamp: new Date().toISOString(), ...event }) + '\n', 'utf8'); } catch (error) { console.warn('Unable to write print diagnostics:', error); }
+}
 
 const DEFAULT_CONFIG: DeviceConfig = {
   terminalId: 'POS-TERMINAL-01',
@@ -371,7 +375,44 @@ ipcMain.handle('printer-diagnostics', async (_event, requestedName?: string) => 
   } catch (error) { windows = [{ error: error instanceof Error ? error.message : String(error) }]; }
   const electron = printers.find((p: any) => p.name === selectedName) || printers[0] || null;
   const win = windows.find((p: any) => p.Name === selectedName) || windows.find((p: any) => electron && p.Name === electron.name) || null;
-  return { selectedName, engine: config.printEngine || 'windows', electron, windows: win, allWindowsPrinters: windows, pageSizeUnits: 'microns', expected: { paper: config.printableWidthDots === 512 ? '58/80mm variable' : '80mm / 72mm printable', dpi: config.printerDpi || 203, printableWidthDots: config.printableWidthDots || 576 } };
+  const result = { selectedName, engine: config.printEngine || 'windows', electronVersion: process.versions.electron, chromeVersion: process.versions.chrome, nodeVersion: process.versions.node, appVersion: app.getVersion(), electron, windows: win, allWindowsPrinters: windows, pageSizeUnits: 'microns', expected: { paper: config.printableWidthDots === 512 ? '58/80mm variable' : '80mm / 72mm printable', dpi: config.printerDpi || 203, printableWidthDots: config.printableWidthDots || 576 } };
+  logPrintEvent({ type: 'diagnostics', ...result });
+  return result;
+});
+
+ipcMain.handle('printer-test', async (_event, request: { kind: string; printerName?: string; settings?: PrintReceiptPayload['settings'] }) => {
+  const config = loadConfig();
+  const printerName = request?.printerName || config.printerName;
+  const settings = { ...config, ...(request?.settings || {}) } as PrintReceiptPayload['settings'];
+  if (!printerName) return { success: false, error: 'يجب اختيار اسم الطابعة أولاً' };
+  const started = Date.now();
+  logPrintEvent({ type: 'test-start', kind: request.kind, printerName, engine: settings?.printEngine || config.printEngine, settings });
+  try {
+    const result = await EscPosPrinterService.test(request.kind, printerName, settings);
+    logPrintEvent({ type: 'test-result', kind: request.kind, printerName, elapsedMs: Date.now() - started, result });
+    return result;
+  } catch (error) {
+    const failure = { success: false, error: error instanceof Error ? error.message : String(error) };
+    logPrintEvent({ type: 'test-error', kind: request.kind, printerName, elapsedMs: Date.now() - started, error: failure.error });
+    return failure;
+  }
+});
+
+ipcMain.handle('export-receipt-pdf', async (_event, payload: PrintReceiptPayload) => {
+  const settings = payload.settings || {};
+  const rows = payload.items.map(item => `<tr><td>${String(item.name).replace(/[&<>]/g, '')}</td><td>${item.quantity}</td><td>${(item.totalFils / 1000).toFixed(3)}</td></tr>`).join('');
+  const html = `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><style>@page{margin:0}body{font-family:Arial,Tahoma,sans-serif;width:72mm;margin:0;padding:5mm;color:#000}h1{text-align:center;font-size:20px}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px dotted #777}td:last-child{direction:ltr;text-align:left}</style><h1>GHAZAL</h1><div>${settings.receiptHeader || 'محل غزل للمكياج والعناية'}</div><div>رقم: ${payload.invoiceNumber || payload.reference}</div><hr><table><tbody>${rows}</tbody></table><hr><b>الإجمالي: ${(payload.grossTotalFils / 1000).toFixed(3)} د.أ</b><p>${settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️'}</p></html>`;
+  const win = new BrowserWindow({ show: false, width: 320, height: 600, webPreferences: { nodeIntegration: false, contextIsolation: true } });
+  try {
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    await win.webContents.executeJavaScript('document.fonts.ready');
+    const pdf = await win.webContents.printToPDF({ printBackground: true, margins: { marginType: 'none' } });
+    const out = path.join(app.getPath('downloads'), `GHAZAL-${payload.invoiceNumber || payload.reference || Date.now()}.pdf`);
+    fs.writeFileSync(out, pdf);
+    logPrintEvent({ type: 'pdf-export', path: out, bytes: pdf.length, invoiceNumber: payload.invoiceNumber });
+    return { success: true, path: out };
+  } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  finally { if (!win.isDestroyed()) win.close(); }
 });
 
 ipcMain.handle('print-receipt', async (_event, payload: PrintReceiptPayload) => {
@@ -418,9 +459,14 @@ ipcMain.handle('print-receipt', async (_event, payload: PrintReceiptPayload) => 
   const engine = payload.settings?.printEngine || config.printEngine || 'windows';
   if (engine === 'escpos') {
     if (!targetPrinter) return { success: false, error: 'يجب اختيار اسم طابعة Windows لاستخدام ESC/POS RAW' };
-    return await EscPosPrinterService.print(payload, targetPrinter);
+    const started = Date.now();
+    const result = await EscPosPrinterService.print(payload, targetPrinter);
+    logPrintEvent({ type: 'receipt', printerName: targetPrinter, engine, elapsedMs: Date.now() - started, result, invoiceNumber: payload.invoiceNumber });
+    return result;
   }
-  return await ThermalPrinterService.printThermalReceipt(payload, targetPrinter);
+  const result = await ThermalPrinterService.printThermalReceipt(payload, targetPrinter, engine !== 'windows-normal');
+  logPrintEvent({ type: 'receipt', printerName: targetPrinter || '', engine, result, invoiceNumber: payload.invoiceNumber });
+  return result;
 });
 
 ipcMain.handle('open-cash-drawer', async () => {

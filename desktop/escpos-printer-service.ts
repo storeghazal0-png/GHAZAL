@@ -55,13 +55,35 @@ export class EscPosPrinterService {
       const size = bitmapImage.getSize();
       const bitmap = bitmapImage.toBitmap();
       const raster = escposRaster(bitmap, size.width, size.height);
-      const body = Buffer.concat([Buffer.from([ESC, 0x40, ESC, 0x61, 0x01]), Buffer.from([GS, 0x76, 0x30, 0x00, raster.length / size.height & 0xff, raster.length / size.height >> 8, size.height & 0xff, size.height >> 8]), raster, Buffer.from([ESC, 0x64, Math.max(0, Math.min(255, Number(settings.feedLines) || 4))])]);
+      const bytesPerRow = Math.ceil(size.width / 8);
+      const chunks: Buffer[] = [Buffer.from([ESC, 0x40, ESC, 0x61, 0x01])];
+      for (let y = 0; y < size.height; y += 256) {
+        const rows = Math.min(256, size.height - y);
+        chunks.push(Buffer.from([GS, 0x76, 0x30, 0x00, bytesPerRow & 0xff, bytesPerRow >> 8, rows & 0xff, rows >> 8]));
+        chunks.push(raster.subarray(y * bytesPerRow, (y + rows) * bytesPerRow));
+      }
+      chunks.push(Buffer.from([ESC, 0x64, Math.max(0, Math.min(255, Number(settings.feedLines) || 4))]));
+      const body = Buffer.concat(chunks);
       const cut = settings.autoCutter === false ? Buffer.alloc(0) : Buffer.from([GS, 0x56, 0x00]);
       await sendRawToWindowsPrinter(printerName, Buffer.concat([body, cut]));
       return { success: true, diagnostics: { engine: 'escpos', widthDots: size.width, heightDots: size.height, bytes: body.length + cut.length } };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     } finally { if (!win.isDestroyed()) win.close(); }
+  }
+
+  public static async test(kind: string, printerName: string, settings: PrintReceiptPayload['settings'] = {}) {
+    const escpos = (bytes: number[]) => Buffer.from(bytes);
+    let data: Buffer;
+    if (kind === 'text') data = Buffer.concat([escpos([ESC, 0x40]), Buffer.from('GHAZAL POS TEST\r\nPrinterPOS-80C\r\n1234567890\r\n', 'ascii'), escpos([ESC, 0x64, 0x03])]);
+    else if (kind === 'cutter') data = Buffer.concat([escpos([ESC, 0x40, ESC, 0x64, 0x04]), escpos([GS, 0x56, 0x00])]);
+    else if (kind === 'barcode') data = Buffer.concat([escpos([ESC, 0x40, GS, 0x68, 0x50, GS, 0x77, 0x02, GS, 0x6b, 0x04, 0x31, 0x32, 0x33, 0x34, 0x00, ESC, 0x64, 0x04]), escpos([GS, 0x56, 0x00])]);
+    else {
+      const payload: PrintReceiptPayload = { invoiceNumber: `TEST-${kind.toUpperCase()}`, reference: `TEST-${kind.toUpperCase()}`, cashierName: 'Printer Diagnostic', date: new Date().toISOString(), items: [{ name: kind === 'arabic' ? 'اختبار عربي — منتج تجريبي' : 'Raster image test', quantity: 1, unitPriceFils: 1250, totalFils: 1250 }], subtotalFils: 1250, taxFils: 0, discountFils: 0, grossTotalFils: 1250, paymentMethod: 'CASH', settings: { ...settings, printEngine: 'escpos' } };
+      return this.print(payload, printerName);
+    }
+    await sendRawToWindowsPrinter(printerName, data);
+    return { success: true, diagnostics: { engine: 'escpos', test: kind, bytes: data.length } };
   }
 
   private static buildHtml(payload: PrintReceiptPayload, width: number): string {

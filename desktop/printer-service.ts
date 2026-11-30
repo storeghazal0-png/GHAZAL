@@ -6,7 +6,7 @@ const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (
 }[char] as string));
 
 export class ThermalPrinterService {
-  public static async printThermalReceipt(payload: PrintReceiptPayload, printerName?: string): Promise<{ success: boolean; error?: string }> {
+  public static async printThermalReceipt(payload: PrintReceiptPayload, printerName?: string, silent = true, forcePageSize = false): Promise<{ success: boolean; error?: string }> {
     const settings = payload.settings || {};
     const paperMm = settings.receiptPaperWidth === '58mm' ? 58 : 80;
     const defaultContentMm = paperMm === 58 ? 52 : 72;
@@ -72,8 +72,9 @@ export class ThermalPrinterService {
           await printWindow.webContents.executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
           const metrics = await printWindow.webContents.executeJavaScript(`(() => { const r=document.getElementById('receipt').getBoundingClientRect(); return { height: Math.ceil(document.documentElement.scrollHeight), width: Math.ceil(r.width), scale: ${scale} }; })()`);
           const heightMicrons = Math.max(50000, Math.ceil(metrics.height * 25400 / 96 * metrics.scale + Math.max(0, offsetY) * 1000 + 8000));
-          const pageSize = { width: Math.round(paperMm * 1000), height: heightMicrons };
-          printWindow.webContents.print({ silent: true, printBackground: true, deviceName: printerName || '', margins: { marginType: 'none' }, pageSize }, (success, failureReason) => {
+          const printOptions: Electron.WebContentsPrintOptions = { silent, printBackground: true, deviceName: printerName || '', margins: { marginType: 'none' }, header: '', footer: '' };
+          if (forcePageSize) printOptions.pageSize = { width: Math.round(paperMm * 1000), height: heightMicrons };
+          printWindow.webContents.print(printOptions, (success, failureReason) => {
             clearTimeout(timeout);
             finish(success ? { success: true } : { success: false, error: failureReason || 'تعذر إرسال الفاتورة للطابعة' });
           });

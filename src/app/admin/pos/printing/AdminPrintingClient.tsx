@@ -70,6 +70,17 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
     setDiagnostics(await api.getPrinterDiagnostics(settings.printerName || undefined));
   };
 
+  const handleHardwareTest = async (kind: string) => {
+    const api = (window as any).electronAPI;
+    if (!api?.printerTest) { setTestMessage('اختبارات RAW متاحة داخل تطبيق EXE فقط.'); return; }
+    setIsLoading(true); setTestMessage(`جارٍ تنفيذ اختبار ${kind}…`);
+    try {
+      const result = await api.printerTest(kind, settings.printerName || undefined, { ...settings, printEngine: 'escpos' });
+      setTestMessage(result?.success ? `نجح اختبار ${kind} (${result.diagnostics?.bytes || 0} bytes)` : `فشل اختبار ${kind}: ${result?.error || 'خطأ'}`);
+    } catch (error) { setTestMessage(`فشل اختبار ${kind}: ${error instanceof Error ? error.message : 'خطأ'}`); }
+    finally { setIsLoading(false); }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -108,8 +119,9 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
 
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-3">
             <div className="font-black text-amber-900">محرك الطباعة الفعلي</div>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setSettings(s => ({ ...s, printEngine: 'windows' }))} className={`rounded-xl border p-2 font-bold ${settings.printEngine === 'windows' ? 'bg-zinc-900 text-white' : 'bg-white'}`}>Windows Printing</button>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <button type="button" onClick={() => setSettings(s => ({ ...s, printEngine: 'windows-normal' }))} className={`rounded-xl border p-2 font-bold ${settings.printEngine === 'windows-normal' || settings.printEngine === 'windows' ? 'bg-zinc-900 text-white' : 'bg-white'}`}>Windows Normal</button>
+              <button type="button" onClick={() => setSettings(s => ({ ...s, printEngine: 'windows-silent' }))} className={`rounded-xl border p-2 font-bold ${settings.printEngine === 'windows-silent' ? 'bg-zinc-700 text-white' : 'bg-white'}`}>Windows Silent</button>
               <button type="button" onClick={() => setSettings(s => ({ ...s, printEngine: 'escpos' }))} className={`rounded-xl border p-2 font-bold ${settings.printEngine === 'escpos' ? 'bg-emerald-700 text-white' : 'bg-white'}`}>ESC/POS Raster</button>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -183,6 +195,7 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
             <label className="block font-bold text-zinc-700">نسبة التكبير (%):<input type="number" min={70} max={130} step="1" value={Math.round(settings.receiptScale * 100)} onChange={e => setSettings(s => ({ ...s, receiptScale: Number(e.target.value) / 100 }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
           </div>
           <div className="flex items-center gap-3"><button type="button" onClick={handleTestPrint} disabled={isLoading} className="px-4 py-2 rounded-xl bg-zinc-900 text-white font-bold disabled:opacity-50">اختبار الطباعة (1، 5، 20، 50 منتجاً)</button><span className="text-zinc-600">{testMessage}</span></div>
+          <div className="flex flex-wrap gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3"><span className="w-full font-black text-emerald-900">اختبارات ESC/POS مستقلة (RAW)</span>{['text','image','arabic','full','barcode','cutter'].map(kind => <button key={kind} type="button" onClick={() => handleHardwareTest(kind)} disabled={isLoading} className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-bold text-emerald-900 disabled:opacity-50">Test {kind === 'full' ? 'Full Receipt' : kind[0].toUpperCase() + kind.slice(1)}</button>)}</div>
           <div className="flex items-center gap-3"><button type="button" onClick={handleDiagnostics} className="px-4 py-2 rounded-xl border border-slate-300 bg-white font-bold">Print Diagnostics</button>{diagnostics && <pre className="max-w-full overflow-auto rounded-xl bg-slate-950 p-3 text-[10px] text-emerald-300" dir="ltr">{JSON.stringify(diagnostics, null, 2)}</pre>}</div>
 
           <div>
