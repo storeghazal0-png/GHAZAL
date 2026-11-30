@@ -6,3 +6,4 @@ desktop/release
 desktop/.cache
 .netlify
 .netlify/static/downloads
+remote-check-current.zip
