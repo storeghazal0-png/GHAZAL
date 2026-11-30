@@ -768,9 +768,7 @@ export default function InventoryCountEditorClient({ initialCount }: { initialCo
             {summary.totalValidQuantity} <span className="text-xs font-normal text-emerald-500">صالحة</span>
           </div>
           <div className="text-[10px] text-zinc-500 mt-1 flex items-center gap-1.5">
-            <span className="text-rose-600 font-bold">{summary.totalExpiredQuantity} منتهية</span>
-            <span>•</span>
-            <span className="text-amber-600 font-bold">{summary.totalDamagedQuantity} تالفة</span>
+            <span className="text-rose-600 font-bold">{summary.totalExpiredQuantity} منتهية الصلاحية</span>
           </div>
         </div>
 
@@ -998,22 +996,6 @@ export default function InventoryCountEditorClient({ initialCount }: { initialCo
               المنتهية ({items.filter(x => x.expiredQuantity > 0).length})
             </button>
             <button
-              onClick={() => setTableFilter('DAMAGED')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition shrink-0 cursor-pointer ${
-                tableFilter === 'DAMAGED' ? 'bg-amber-100 text-amber-900 shadow-xs' : 'text-zinc-600'
-              }`}
-            >
-              التالفة ({items.filter(x => x.damagedQuantity > 0).length})
-            </button>
-            <button
-              onClick={() => setTableFilter('NEAR_EXPIRY')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition shrink-0 cursor-pointer ${
-                tableFilter === 'NEAR_EXPIRY' ? 'bg-purple-100 text-purple-900 shadow-xs' : 'text-zinc-600'
-              }`}
-            >
-              القريبة من الانتهاء ({items.filter(x => x.nearExpiryQuantity > 0).length})
-            </button>
-            <button
               onClick={() => setTableFilter('NO_COST')}
               className={`px-3 py-1.5 rounded-lg font-bold transition shrink-0 cursor-pointer ${
                 tableFilter === 'NO_COST' ? 'bg-rose-100 text-rose-900 shadow-xs' : 'text-zinc-600'
@@ -1059,9 +1041,6 @@ export default function InventoryCountEditorClient({ initialCount }: { initialCo
                   <th className="py-3 px-2 text-center w-24">سعر البيع</th>
                   <th className="py-3 px-2 text-center w-20">صالحة</th>
                   <th className="py-3 px-2 text-center w-20">منتهية</th>
-                  <th className="py-3 px-2 text-center w-20">تالفة</th>
-                  <th className="py-3 px-2 text-center w-20">قريبة الانتهاء</th>
-                  <th className="py-3 px-2 text-center w-28">تاريخ الانتهاء</th>
                   <th className="py-3 px-2 text-center">إجمالي القطع</th>
                   <th className="py-3 px-2 text-center">إجمالي التكلفة</th>
                   <th className="py-3 px-2 text-center">القيمة البيعية</th>
@@ -1179,54 +1158,6 @@ export default function InventoryCountEditorClient({ initialCount }: { initialCo
                           }`}
                           onCommit={(val) => handleUpdateItem(it.id, { expiredQuantity: val }, true)}
                           onLiveChange={(val) => handleUpdateItem(it.id, { expiredQuantity: val }, false)}
-                        />
-                      </td>
-
-                      {/* Damaged Quantity */}
-                      <td className="py-2 px-2 text-center">
-                        <EditableNumberCell
-                          value={it.damagedQuantity}
-                          isDecimal={false}
-                          min={0}
-                          step={1}
-                          placeholder="0"
-                          dataField="damagedQuantity"
-                          dataRowId={it.id}
-                          className={`w-16 h-8 px-1 rounded-lg border text-xs ${
-                            it.damagedQuantity > 0
-                              ? 'border-2 border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-600'
-                              : 'border-zinc-200 bg-white text-zinc-600 focus:border-zinc-400'
-                          }`}
-                          onCommit={(val) => handleUpdateItem(it.id, { damagedQuantity: val }, true)}
-                          onLiveChange={(val) => handleUpdateItem(it.id, { damagedQuantity: val }, false)}
-                        />
-                      </td>
-
-                      {/* Near Expiry Quantity (sub-quantity of valid) */}
-                      <td className="py-2 px-2 text-center">
-                        <EditableNumberCell
-                          value={it.nearExpiryQuantity}
-                          isDecimal={false}
-                          min={0}
-                          max={it.validQuantity}
-                          step={1}
-                          placeholder="0"
-                          title="جزء من الكمية الصالحة (لا يُجمع مرتين)"
-                          dataField="nearExpiryQuantity"
-                          dataRowId={it.id}
-                          className="w-16 h-8 px-1 rounded-lg border border-purple-300 bg-purple-50/40 text-purple-900 focus:border-purple-600 text-xs"
-                          onCommit={(val) => handleUpdateItem(it.id, { nearExpiryQuantity: val }, true)}
-                          onLiveChange={(val) => handleUpdateItem(it.id, { nearExpiryQuantity: val }, false)}
-                        />
-                      </td>
-
-                      {/* Expiry Date */}
-                      <td className="py-2 px-2 text-center whitespace-nowrap">
-                        <input
-                          type="date"
-                          value={it.expiryDate ? it.expiryDate.slice(0, 10) : ''}
-                          onChange={e => handleUpdateItem(it.id, { expiryDate: e.target.value || null }, true)}
-                          className="h-8 px-2 text-[11px] font-mono rounded-lg border border-zinc-200 bg-white text-zinc-700 outline-none focus:border-[#E6007E]"
                         />
                       </td>
 

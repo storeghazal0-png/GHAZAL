@@ -6,47 +6,53 @@ import AdminEmployeesClient, { EmployeeItem, EmployeeRole } from './AdminEmploye
 
 export const metadata = {
   title: 'إدارة المسؤولين والموظفين | لوحة تحكم غزل',
-  description: 'إدارة حسابات الأدمن الرئيسي والأدمن التشغيلي وكاشير نقطة البيع وتعيين الصلاحيات وكلمات المرور',
+  description: 'إدارة حسابات الأدمن وكاشير نقطة البيع وتعيين الصلاحيات وكلمات المرور',
 };
 
 export default async function AdminEmployeesPage() {
   const session = await requireAuth();
 
-  // 1. Fetch all roles (ensure Super Admin, Operations Admin, and Cashier exist)
+  // 1. Fetch only ADMIN and CASHIER roles
   let roles: EmployeeRole[] = [];
   try {
-    const dbRoles = await prisma.role.findMany({
-      orderBy: { name: 'asc' }
-    });
-    roles = dbRoles.map(r => ({
-      id: r.id,
-      name: r.name,
-      description: r.description
-    }));
+    let adminRole = await prisma.role.findFirst({ where: { name: 'ADMIN' } });
+    let cashierRole = await prisma.role.findFirst({ where: { name: 'CASHIER' } });
 
-    // Seed missing standard roles if needed
-    const hasAdmin = roles.some(r => r.name.toUpperCase() === 'ADMIN' || r.name === 'Admin');
-    const hasOps = roles.some(r => r.name.toUpperCase() === 'OPERATIONS_ADMIN' || r.name.toUpperCase() === 'OPS_ADMIN');
-    const hasCashier = roles.some(r => r.name.toUpperCase() === 'CASHIER' || r.name === 'Cashier');
+    if (!adminRole) {
+      adminRole = await prisma.role.create({
+        data: {
+          name: 'ADMIN',
+          description: 'أدمن - له كامل الصلاحيات في لوحة الإدارة والكاشير وكافة أقسام النظام',
+        },
+      });
+    }
 
-    if (!hasAdmin) {
-      const created = await prisma.role.create({ data: { name: 'ADMIN', description: 'المدير العام للنظام (Super Admin)' } });
-      roles.push({ id: created.id, name: created.name, description: created.description });
+    if (!cashierRole) {
+      cashierRole = await prisma.role.create({
+        data: {
+          name: 'CASHIER',
+          description: 'كاشير - صلاحية نقطة البيع والكاش فقط وليس له صلاحية على صفحات الإدارة',
+        },
+      });
     }
-    if (!hasOps) {
-      const created = await prisma.role.create({ data: { name: 'OPERATIONS_ADMIN', description: 'أدمن تشغيلي (إدارة العمليات والمنتجات والطلبات والكاشير)' } });
-      roles.push({ id: created.id, name: created.name, description: created.description });
-    }
-    if (!hasCashier) {
-      const created = await prisma.role.create({ data: { name: 'CASHIER', description: 'كاشير نقطة البيع' } });
-      roles.push({ id: created.id, name: created.name, description: created.description });
-    }
+
+    roles = [
+      {
+        id: adminRole.id,
+        name: 'ADMIN',
+        description: 'أدمن - له كامل الصلاحيات في لوحة الإدارة والكاشير وكافة أقسام النظام',
+      },
+      {
+        id: cashierRole.id,
+        name: 'CASHIER',
+        description: 'كاشير - صلاحية نقطة البيع والكاش فقط وليس له صلاحية على صفحات الإدارة',
+      },
+    ];
   } catch (err) {
     console.warn('Prisma roles fetch error:', err);
     roles = [
-      { id: 'role-admin', name: 'ADMIN', description: 'أدمن رئيسي' },
-      { id: 'role-ops', name: 'OPERATIONS_ADMIN', description: 'أدمن تشغيلي' },
-      { id: 'role-cashier', name: 'CASHIER', description: 'كاشير' }
+      { id: 'role-admin', name: 'ADMIN', description: 'أدمن - صلاحية كاملة في كل مكان' },
+      { id: 'role-cashier', name: 'CASHIER', description: 'كاشير - صلاحية الكاش فقط دون لوحة الإدارة' },
     ];
   }
 

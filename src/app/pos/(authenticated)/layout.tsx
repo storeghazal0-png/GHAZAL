@@ -99,6 +99,16 @@ export default async function Layout({
             <span className="text-[11px] font-bold">طلبيات شركة التوصيل</span>
           </Link>
         )}
+
+        {session.employee.role.name.toUpperCase() === 'ADMIN' && (
+          <Link
+            href="/admin/dashboard"
+            className="flex flex-col items-center justify-center text-[#E6007E] hover:text-[#c4006b] transition-colors w-full py-1 text-center group"
+          >
+            <Shield className="w-5 h-5 mb-1 group-hover:scale-110 transition-transform text-[#E6007E]" />
+            <span className="text-[11px] font-bold">لوحة الإدارة</span>
+          </Link>
+        )}
       </nav>
     </div>
   );

@@ -809,3 +809,47 @@ model InventoryCountAudit {
 
   @@index([inventoryCountId])
 }
+
+// ----------------------------------------------------------------------
+// SYSTEM RESOURCE MONITORING & FREE PLAN PROTECTION (مراقبة موارد النظام)
+// ----------------------------------------------------------------------
+
+model SystemUsageSnapshot {
+  id             String   @id @default(uuid())
+  recordedAt     DateTime @default(now())
+
+  // Database size in bytes
+  databaseBytes  BigInt
+
+  // Storage size in bytes & file count
+  storageBytes   BigInt
+  storageFiles   Int      @default(0)
+
+  // Disk & Egress if available from metrics
+  diskBytes      BigInt?
+  egressBytes    BigInt?
+
+  // Top breakdown snapshot stored as compact JSON
+  tablesSummary  String?  // JSON of top tables: [{ name, rows, dataBytes, indexBytes, totalBytes }]
+  bucketsSummary String?  // JSON of buckets: [{ bucketId, filesCount, usedBytes }]
+
+  createdAt      DateTime @default(now())
+
+  @@index([recordedAt])
+}
+
+model SystemUsageAlert {
+  id           String    @id @default(uuid())
+  resourceType String    // "DATABASE" | "STORAGE" | "DISK" | "EGRESS"
+  alertLevel   String    // "EARLY_WARNING" (70%) | "WARNING" (80%) | "DANGER" (90%) | "CRITICAL" (95%) | "EXCEEDED" (100%)
+  percentage   Float
+  usedBytes    BigInt
+  limitBytes   BigInt
+  sentAt       DateTime  @default(now())
+  recipient    String
+  status       String    @default("SENT") // "SENT" | "FAILED"
+  errorDetails String?
+  resolvedAt   DateTime?
+
+  @@index([resourceType, alertLevel, sentAt])
+}

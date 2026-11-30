@@ -140,11 +140,8 @@ export async function login(prevState: any, formData: FormData) {
 
   // Role constraint checks based on login route
   const roleName = employee.role.name.toUpperCase();
-  if (loginType === 'pos' && roleName !== 'CASHIER') {
-    return { error: 'خطأ في البريد الإلكتروني أو كلمة المرور' };
-  }
   if (loginType === 'admin' && roleName === 'CASHIER') {
-    return { error: 'خطأ في البريد الإلكتروني أو كلمة المرور' };
+    return { error: 'هذا الحساب مخصص للكاشير فقط وليس لديه صلاحية الدخول إلى لوحة الإدارة.' };
   }
 
   let isValid = false;

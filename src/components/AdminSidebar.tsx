@@ -78,6 +78,7 @@ export function AdminSidebar({ employeeName, roleName = 'ADMIN' }: AdminSidebarP
       items: [
         { href: '/admin/employees', label: 'الموظفون والصلاحيات', icon: Users },
         { href: '/admin/content', label: 'إدارة واجهة المتجر (CMS)', icon: FileCode },
+        { href: '/admin/system-resources', label: 'موارد النظام و Supabase', icon: Database },
         { href: '/admin/system', label: 'صحة النظام والنسخ الاحتياطي والبيانات', icon: Activity },
       ]
     }

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import { filsToDisplay } from '@/lib/money';
 import Link from 'next/link';
+import { Database } from 'lucide-react';
 import { DashboardAnalyticsSection, ProductSaleStat } from './DashboardAnalyticsSection';
 
 const AdminDashboardPage = async ({
@@ -144,6 +145,27 @@ const AdminDashboardPage = async ({
             <Link href="/admin/dashboard?filter=month" className={`px-4 py-2 rounded-lg text-sm font-medium transition ${filter === 'month' ? 'bg-[#1A1A1A] text-white shadow-sm' : 'bg-white border text-zinc-600 hover:bg-zinc-50'}`}>هذا الشهر</Link>
             <Link href="/admin/dashboard?filter=all" className={`px-4 py-2 rounded-lg text-sm font-medium transition ${filter === 'all' ? 'bg-[#1A1A1A] text-white shadow-sm' : 'bg-white border text-zinc-600 hover:bg-zinc-50'}`}>الكل</Link>
           </div>
+        </div>
+
+        {/* System Resources Status Strip */}
+        <div className="mb-6 px-4 py-3 bg-white rounded-2xl border border-zinc-200/80 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-pink-50 text-[#E6007E] flex items-center justify-center">
+              <Database className="w-4 h-4" />
+            </div>
+            <span className="font-bold text-zinc-900">موارد نظام Supabase:</span>
+            <span className="text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 font-bold text-[11px] flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              ضمن النطاق الآمن والخطة المجانية
+            </span>
+          </div>
+          <Link
+            href="/admin/system-resources"
+            className="text-[#E6007E] font-bold hover:underline flex items-center gap-1 text-xs"
+          >
+            <span>مراقبة استهلاك الموارد</span>
+            <span dir="ltr">&larr;</span>
+          </Link>
         </div>
 
         {/* Metric Cards */}

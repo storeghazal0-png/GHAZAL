@@ -47,7 +47,7 @@ export default function AdminEmployeesClient({
 }: Props) {
   const [employees, setEmployees] = useState<EmployeeItem[]>(initialEmployees);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'ALL' | 'ADMIN' | 'OPERATIONS_ADMIN' | 'CASHIER'>('ALL');
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'ALL' | 'ADMIN' | 'CASHIER'>('ALL');
   
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -68,9 +68,8 @@ export default function AdminEmployeesClient({
   const [showPassword, setShowPassword] = useState(false);
   const [showPin, setShowPin] = useState(false);
 
-  // Auto-find roles IDs
+  // Auto-find roles IDs (ONLY ADMIN and CASHIER)
   const adminRole = roles.find(r => r.name.toUpperCase() === 'ADMIN' || r.name === 'Admin');
-  const opsRole = roles.find(r => r.name.toUpperCase() === 'OPERATIONS_ADMIN' || r.name.toUpperCase() === 'OPS_ADMIN');
   const cashierRole = roles.find(r => r.name.toUpperCase() === 'CASHIER' || r.name === 'Cashier');
 
   // Open Create Modal
@@ -80,7 +79,6 @@ export default function AdminEmployeesClient({
     setFormEmail('');
     setFormPassword('');
     setFormPin('1234');
-    // Default to Super Admin or Ops Admin
     setFormRoleId(adminRole?.id || roles[0]?.id || '');
     setFormIsActive(true);
     setShowPassword(false);
@@ -269,9 +267,6 @@ export default function AdminEmployeesClient({
       if (selectedRoleFilter === 'ADMIN') {
         const isAdm = emp.role?.name?.toUpperCase() === 'ADMIN' || emp.role?.name === 'Admin';
         if (!isAdm) return false;
-      } else if (selectedRoleFilter === 'OPERATIONS_ADMIN') {
-        const isOps = emp.role?.name?.toUpperCase() === 'OPERATIONS_ADMIN' || emp.role?.name?.toUpperCase() === 'OPS_ADMIN';
-        if (!isOps) return false;
       } else if (selectedRoleFilter === 'CASHIER') {
         const isCash = emp.role?.name?.toUpperCase() === 'CASHIER' || emp.role?.name === 'Cashier';
         if (!isCash) return false;
@@ -292,11 +287,10 @@ export default function AdminEmployeesClient({
   // Statistics
   const stats = useMemo(() => {
     const total = employees.length;
-    const superAdmins = employees.filter(e => e.role?.name?.toUpperCase() === 'ADMIN' || e.role?.name === 'Admin').length;
-    const opsAdmins = employees.filter(e => e.role?.name?.toUpperCase() === 'OPERATIONS_ADMIN' || e.role?.name?.toUpperCase() === 'OPS_ADMIN').length;
+    const admins = employees.filter(e => e.role?.name?.toUpperCase() === 'ADMIN' || e.role?.name === 'Admin').length;
     const cashiers = employees.filter(e => e.role?.name?.toUpperCase() === 'CASHIER' || e.role?.name === 'Cashier').length;
     const active = employees.filter(e => e.isActive).length;
-    return { total, superAdmins, opsAdmins, cashiers, active };
+    return { total, admins, cashiers, active };
   }, [employees]);
 
   return (
@@ -314,7 +308,7 @@ export default function AdminEmployeesClient({
             </h1>
           </div>
           <p className="text-xs text-zinc-500">
-            التحكم الشامل بحسابات الأدمن الرئيسي، الأدمن التشغيلي، وكاشيرات الفروع والصلاحيات
+            إدارة حسابات الأدمن (كامل الصلاحيات) وكاشير نقطة البيع (صلاحية الكاش فقط)
           </p>
         </div>
 
@@ -345,24 +339,20 @@ export default function AdminEmployeesClient({
       )}
 
       {/* Quick Statistics Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 bg-white rounded-2xl border border-zinc-200 shadow-2xs">
           <span className="text-[11px] font-bold text-zinc-500 block">إجمالي الحسابات</span>
           <p className="text-xl font-black text-zinc-900 font-mono mt-0.5">{stats.total}</p>
         </div>
         <div className="p-3.5 bg-gradient-to-br from-purple-50 to-pink-50/50 rounded-2xl border border-purple-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-purple-700 block">أدمن رئيسي 👑</span>
-          <p className="text-xl font-black text-purple-900 font-mono mt-0.5">{stats.superAdmins}</p>
-        </div>
-        <div className="p-3.5 bg-gradient-to-br from-pink-50 to-rose-50/50 rounded-2xl border border-pink-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-[#E6007E] block">أدمن تشغيلي ⚡</span>
-          <p className="text-xl font-black text-[#E6007E] font-mono mt-0.5">{stats.opsAdmins}</p>
+          <span className="text-[11px] font-bold text-purple-700 block">أدمن (ADMIN) 👑</span>
+          <p className="text-xl font-black text-purple-900 font-mono mt-0.5">{stats.admins}</p>
         </div>
         <div className="p-3.5 bg-zinc-50 rounded-2xl border border-zinc-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-zinc-600 block">كاشير 🛒</span>
+          <span className="text-[11px] font-bold text-zinc-600 block">كاشير (CASHIER) 🛒</span>
           <p className="text-xl font-black text-zinc-800 font-mono mt-0.5">{stats.cashiers}</p>
         </div>
-        <div className="p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-200 shadow-2xs col-span-2 sm:col-span-1">
+        <div className="p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-200 shadow-2xs">
           <span className="text-[11px] font-bold text-emerald-700 block">نشط حالياً 🟢</span>
           <p className="text-xl font-black text-emerald-900 font-mono mt-0.5">{stats.active}</p>
         </div>
@@ -404,18 +394,7 @@ export default function AdminEmployeesClient({
                 : 'bg-purple-50 text-purple-700 hover:bg-purple-100'
             }`}
           >
-            أدمن رئيسي ({stats.superAdmins})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedRoleFilter('OPERATIONS_ADMIN')}
-            className={`px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer shrink-0 ${
-              selectedRoleFilter === 'OPERATIONS_ADMIN'
-                ? 'bg-[#E6007E] text-white shadow-xs'
-                : 'bg-pink-50 text-[#E6007E] hover:bg-pink-100'
-            }`}
-          >
-            أدمن تشغيلي ({stats.opsAdmins})
+            أدمن ({stats.admins})
           </button>
           <button
             type="button"
@@ -434,9 +413,7 @@ export default function AdminEmployeesClient({
       {/* Employees Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredEmployees.map((emp) => {
-          const isSuperAdmin = emp.role?.name?.toUpperCase() === 'ADMIN' || emp.role?.name === 'Admin';
-          const isOpsAdmin = emp.role?.name?.toUpperCase() === 'OPERATIONS_ADMIN' || emp.role?.name?.toUpperCase() === 'OPS_ADMIN';
-          const isCashier = emp.role?.name?.toUpperCase() === 'CASHIER' || emp.role?.name === 'Cashier';
+          const isAdmin = emp.role?.name?.toUpperCase() === 'ADMIN' || emp.role?.name === 'Admin';
           const isCurrentUser = emp.id === currentEmployeeId;
 
           return (
@@ -451,13 +428,9 @@ export default function AdminEmployeesClient({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-black text-sm shrink-0 border ${
-                      isSuperAdmin ? 'bg-purple-50 text-purple-700 border-purple-200' :
-                      isOpsAdmin ? 'bg-pink-50 text-[#E6007E] border-pink-200' :
-                      'bg-zinc-100 text-zinc-700 border-zinc-200'
+                      isAdmin ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-zinc-100 text-zinc-700 border-zinc-200'
                     }`}>
-                      {isSuperAdmin ? <Crown className="w-5 h-5 text-purple-600" /> :
-                       isOpsAdmin ? <Briefcase className="w-5 h-5 text-[#E6007E]" /> :
-                       <ShoppingCart className="w-5 h-5 text-zinc-600" />}
+                      {isAdmin ? <Crown className="w-5 h-5 text-purple-600" /> : <ShoppingCart className="w-5 h-5 text-zinc-600" />}
                     </div>
 
                     <div className="truncate">
@@ -487,13 +460,9 @@ export default function AdminEmployeesClient({
                 {/* Role & Badges */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border ${
-                    isSuperAdmin ? 'bg-purple-50 text-purple-800 border-purple-200' :
-                    isOpsAdmin ? 'bg-pink-50 text-[#E6007E] border-pink-200' :
-                    'bg-zinc-100 text-zinc-800 border-zinc-200'
+                    isAdmin ? 'bg-purple-50 text-purple-900 border-purple-200' : 'bg-zinc-100 text-zinc-800 border-zinc-200'
                   }`}>
-                    {isSuperAdmin ? '👑 أدمن رئيسي (Super Admin)' :
-                     isOpsAdmin ? '⚡ أدمن تشغيلي (Operations)' :
-                     '🛒 كاشير نقطة البيع'}
+                    {isAdmin ? '👑 أدمن (كامل الصلاحيات في كل مكان)' : '🛒 كاشير (صلاحية الكاش فقط)'}
                   </span>
 
                   <span className="px-2 py-0.5 rounded-lg bg-zinc-50 border border-zinc-200 text-zinc-500 text-[11px] font-mono">
@@ -683,14 +652,14 @@ export default function AdminEmployeesClient({
                 </p>
               </div>
 
-              {/* ROLE SELECTION (أدمن رئيسي أو أدمن تشغيلي أو كاشير) */}
+              {/* ROLE SELECTION (أدمن أو كاشير فقط) */}
               <div>
                 <label className="block font-bold text-zinc-700 mb-2">
-                  نوع ورتبة المسؤول (Role): *
+                  نوع ورتبة الحساب (الصلاحية): *
                 </label>
                 <div className="grid grid-cols-1 gap-2.5">
                   
-                  {/* Option 1: Super Admin */}
+                  {/* Option 1: Admin */}
                   {adminRole && (
                     <label
                       onClick={() => setFormRoleId(adminRole.id)}
@@ -710,51 +679,19 @@ export default function AdminEmployeesClient({
                       <div className="flex-1">
                         <div className="flex items-center gap-1.5">
                           <Crown className="w-4 h-4 text-purple-600" />
-                          <span className="font-extrabold text-sm text-purple-950">أدمن رئيسي (Super Admin)</span>
+                          <span className="font-extrabold text-sm text-purple-950">أدمن (ADMIN)</span>
                           <span className="px-2 py-0.5 rounded-full bg-purple-200 text-purple-800 text-[10px] font-black">
-                            صلاحيات كاملة
+                            صلاحيات كاملة في كل مكان
                           </span>
                         </div>
-                        <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
-                          صلاحية مطلقة للنظام: إدارة الموظفين، الإعدادات الحساسة، النسخ الاحتياطية، المالية، والكتالوج والكاشير.
+                        <p className="text-[11px] text-zinc-600 mt-1 leading-relaxed">
+                          له صلاحية كاملة في كل مكان: لوحة الإدارة، شاشة الكاشير، المنتجات، التقارير، الفواتير، الجرد الفعلي، إدارة الموظفين، وإعدادات النظام.
                         </p>
                       </div>
                     </label>
                   )}
 
-                  {/* Option 2: Operations Admin */}
-                  {opsRole && (
-                    <label
-                      onClick={() => setFormRoleId(opsRole.id)}
-                      className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 transition cursor-pointer ${
-                        formRoleId === opsRole.id
-                          ? 'bg-pink-50/70 border-[#E6007E] ring-2 ring-pink-500/10'
-                          : 'bg-zinc-50 border-zinc-200 hover:bg-zinc-100/70'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="roleSelect"
-                        checked={formRoleId === opsRole.id}
-                        onChange={() => setFormRoleId(opsRole.id)}
-                        className="mt-1 text-[#E6007E]"
-                      />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <Briefcase className="w-4 h-4 text-[#E6007E]" />
-                          <span className="font-extrabold text-sm text-[#E6007E]">أدمن تشغيلي فقط (Operations Admin)</span>
-                          <span className="px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 text-[10px] font-black">
-                            عمليات وتشغيل
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
-                          إدارة العمليات اليومية: المنتجات، الأقسام، الطلبات، الشحنات والتوصيل، العروض، الزبائن، ومبيعات الكاشير (بدون إدارة الموظفين أو النظام).
-                        </p>
-                      </div>
-                    </label>
-                  )}
-
-                  {/* Option 3: Cashier */}
+                  {/* Option 2: Cashier */}
                   {cashierRole && (
                     <label
                       onClick={() => setFormRoleId(cashierRole.id)}
@@ -774,13 +711,13 @@ export default function AdminEmployeesClient({
                       <div className="flex-1">
                         <div className="flex items-center gap-1.5">
                           <ShoppingCart className="w-4 h-4 text-zinc-700" />
-                          <span className="font-extrabold text-sm text-zinc-900">كاشير نقطة البيع (Cashier)</span>
+                          <span className="font-extrabold text-sm text-zinc-900">كاشير (CASHIER)</span>
                           <span className="px-2 py-0.5 rounded-full bg-zinc-200 text-zinc-700 text-[10px] font-black">
-                            كاشير فقط
+                            نقطة البيع والكاش فقط
                           </span>
                         </div>
-                        <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
-                          مخصص للبيع والقبض والإرجاع السريع في فرع عين الباشا عبر شاشة الكاشير المستقلة.
+                        <p className="text-[11px] text-zinc-600 mt-1 leading-relaxed">
+                          صلاحية محصورة في الكاش ونقطة البيع POS والورديات فقط، وليس له أي صلاحية على صفحات أو لوحة الإدارة.
                         </p>
                       </div>
                     </label>

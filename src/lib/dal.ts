@@ -14,6 +14,12 @@ export async function requireAuth(redirectTo: string = '/admin/login') {
     redirect(redirectTo);
   }
 
+  // Cashier is strictly restricted to POS and has NO access to any admin pages
+  const roleName = session.employee?.role?.name ? session.employee.role.name.toUpperCase() : '';
+  if (roleName === 'CASHIER') {
+    redirect('/pos/cashier');
+  }
+
   return session;
 }
 
@@ -22,25 +28,22 @@ export async function requirePOSAuth() {
   if (!session) {
     redirect('/pos/login');
   }
+  // Both ADMIN and CASHIER are allowed in POS:
+  // Admin has permission everywhere, Cashier has permission on POS
   return session;
 }
 
 export async function requireAdmin() {
   const session = await requireAuth();
   const roleName = session.employee?.role?.name ? session.employee.role.name.toUpperCase() : '';
-  if (roleName !== 'ADMIN' && roleName !== 'SUPER ADMIN' && roleName !== 'OPERATIONS_ADMIN' && roleName !== 'OPS_ADMIN') {
-    throw new Error('Unauthorized Access: Administrator role required');
+  if (roleName !== 'ADMIN' && roleName !== 'SUPER ADMIN') {
+    redirect('/pos/cashier');
   }
   return session;
 }
 
 export async function requireSuperAdmin() {
-  const session = await requireAuth();
-  const roleName = session.employee?.role?.name ? session.employee.role.name.toUpperCase() : '';
-  if (roleName !== 'ADMIN' && roleName !== 'SUPER ADMIN') {
-    throw new Error('Unauthorized Access: Super Admin required');
-  }
-  return session;
+  return requireAdmin();
 }
 
 const SENSITIVE_OPERATIONS = new Set([
@@ -68,34 +71,20 @@ export async function requirePermission(action: string) {
     }
   }
   
-  // Enforce strict role-based permissions
+  // Enforce strict role-based permissions: ADMIN has full access everywhere
   const roleName = session.employee?.role?.name ? session.employee.role.name.toUpperCase() : '';
 
   if (roleName === 'ADMIN' || roleName === 'SUPER ADMIN') {
     return session;
   }
 
-  // Operations Admin has operational access to products, orders, pos, deliveries, rewards, customers, etc.
-  if (roleName === 'OPERATIONS_ADMIN' || roleName === 'OPS_ADMIN') {
-    if (action === 'manage:employees' || action === 'manage:system' || action === 'system:backup') {
-      throw new Error('Unauthorized Access: Super Admin authorization required for this action.');
-    }
-    return session;
-  }
-
-  // Cashier role has access to general POS operations, but NOT sensitive operations without explicit permission
+  // Cashier role has access strictly to POS operations
   if (roleName === 'CASHIER') {
-    if (SENSITIVE_OPERATIONS.has(action)) {
-      const explicitPermissions = await getEmployeePermissions(session.employeeId);
-      if (explicitPermissions.includes(action)) {
-        return session;
-      }
-      throw new Error(`Unauthorized: Operation [${action}] requires administrator or supervisor authorization.`);
-    }
-
     if (action.startsWith('pos:')) {
       return session;
     }
+    // Any admin / management action is strictly denied for Cashier
+    throw new Error(`غير مصرح: حساب الكاشير ليس لديه صلاحية الوصول لإدارة [${action}]`);
   }
 
   // Check DB-assigned permissions

@@ -784,4 +784,158 @@ export async function sendPasswordResetCodeEmail(payload: PasswordResetEmailPayl
   }
 }
 
+// ----------------------------------------------------------------------
+// SYSTEM RESOURCE USAGE ALERT EMAIL (تنبيهات استهلاك موارد Supabase)
+// ----------------------------------------------------------------------
+
+export interface SystemResourceAlertEmailPayload {
+  resourceName: string; // e.g. "قاعدة بيانات Supabase" أو "تخزين الصور والملفات Storage"
+  resourceType: 'DATABASE' | 'STORAGE' | 'DISK' | 'EGRESS';
+  alertLevel: 'EARLY_WARNING' | 'WARNING' | 'DANGER' | 'CRITICAL' | 'EXCEEDED';
+  alertTitleAr: string;
+  percentage: number;
+  usedFormatted: string;
+  remainingFormatted: string;
+  limitFormatted: string;
+  currentPlan?: string;
+  recommendations?: string[];
+}
+
+export async function sendSystemResourceAlertEmail(
+  payload: SystemResourceAlertEmailPayload
+): Promise<{ success: boolean; id?: string; error?: string }> {
+  try {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      console.warn('[Resend] RESEND_API_KEY is not configured. Resource alert email skipped.');
+      return { success: false, error: 'RESEND_API_KEY is not configured' };
+    }
+    const resend = new Resend(apiKey);
+
+    const from = process.env.RESEND_FROM_EMAIL || DEFAULT_FROM;
+    const to = process.env.RESEND_ORDER_NOTIFICATION_EMAIL || DEFAULT_TO;
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.ghazal-mackup.com';
+
+    const levelColor = 
+      payload.alertLevel === 'EXCEEDED' ? '#be123c' :
+      payload.alertLevel === 'CRITICAL' ? '#dc2626' :
+      payload.alertLevel === 'DANGER' ? '#ea580c' :
+      payload.alertLevel === 'WARNING' ? '#d97706' : '#2563eb';
+
+    const levelBg =
+      payload.alertLevel === 'EXCEEDED' ? '#fff1f2' :
+      payload.alertLevel === 'CRITICAL' ? '#fef2f2' :
+      payload.alertLevel === 'DANGER' ? '#fff7ed' :
+      payload.alertLevel === 'WARNING' ? '#fffbeb' : '#eff6ff';
+
+    const htmlContent = `
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="utf-8">
+  <title>${payload.alertTitleAr}</title>
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; direction: rtl; text-align: right;">
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 20px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05);">
+    <!-- Header -->
+    <tr>
+      <td style="background-color: #0f172a; padding: 28px 24px; text-align: center;">
+        <div style="color: #E6007E; font-weight: 900; font-size: 20px; letter-spacing: 2px; margin-bottom: 6px;">GHAZAL • غزل</div>
+        <div style="color: #94a3b8; font-size: 12px; font-weight: bold;">نظام المراقبة الذكي لموارد الخادم • SYSTEM MONITORING</div>
+      </td>
+    </tr>
+
+    <!-- Alert Banner -->
+    <tr>
+      <td style="padding: 24px;">
+        <div style="background-color: ${levelBg}; border: 1.5px solid ${levelColor}; border-radius: 16px; padding: 18px 20px; margin-bottom: 24px;">
+          <div style="color: ${levelColor}; font-weight: 900; font-size: 17px; margin-bottom: 6px;">
+            ⚠️ ${payload.alertTitleAr}
+          </div>
+          <div style="color: #475569; font-size: 13px; line-height: 1.6;">
+            وصل استهلاك <strong>${payload.resourceName}</strong> في مشروع غزل إلى نسبة <strong>${payload.percentage.toFixed(1)}%</strong> من حدود الخطة المجانية (${payload.currentPlan || 'Supabase Free'}).
+          </div>
+        </div>
+
+        <!-- Metrics Table -->
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; margin-bottom: 24px;">
+          <tr>
+            <td style="padding: 16px 20px;">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                <tr>
+                  <td style="padding: 6px 0; font-size: 13px; color: #64748b;">المورد:</td>
+                  <td style="padding: 6px 0; font-size: 14px; text-align: left; font-weight: bold; color: #0f172a;">${payload.resourceName}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 6px 0; font-size: 13px; color: #64748b;">المساحة المستخدمة:</td>
+                  <td style="padding: 6px 0; font-size: 15px; text-align: left; font-weight: 900; color: ${levelColor}; font-family: monospace;">${payload.usedFormatted}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 6px 0; font-size: 13px; color: #64748b;">المساحة المتبقية:</td>
+                  <td style="padding: 6px 0; font-size: 14px; text-align: left; font-weight: bold; color: #059669; font-family: monospace;">${payload.remainingFormatted}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 6px 0; font-size: 13px; color: #64748b;">الحد الأقصى المجاني:</td>
+                  <td style="padding: 6px 0; font-size: 14px; text-align: left; font-weight: bold; color: #64748b; font-family: monospace;">${payload.limitFormatted}</td>
+                </tr>
+                <tr style="border-top: 1px dashed #cbd5e1;">
+                  <td style="padding: 10px 0 4px 0; font-size: 14px; font-weight: bold; color: #0f172a;">نسبة الاستهلاك الحالية:</td>
+                  <td style="padding: 10px 0 4px 0; font-size: 18px; font-weight: 900; text-align: left; color: ${levelColor}; font-family: monospace;">${payload.percentage.toFixed(1)}%</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+
+        <!-- Recommendations -->
+        ${payload.recommendations && payload.recommendations.length > 0 ? `
+        <div style="background-color: #f1f5f9; border-radius: 12px; padding: 14px 18px; margin-bottom: 24px;">
+          <div style="font-size: 12px; font-weight: bold; color: #334155; margin-bottom: 8px;">💡 نصائح وتوصيات المحافظة على الخطة المجانية:</div>
+          <ul style="margin: 0; padding-right: 18px; font-size: 12px; color: #475569; line-height: 1.7;">
+            ${payload.recommendations.map(r => `<li>${r}</li>`).join('')}
+          </ul>
+        </div>
+        ` : ''}
+
+        <!-- CTA Button -->
+        <div style="text-align: center; margin: 28px 0 12px 0;">
+          <a href="${appUrl}/admin/system-resources" style="display: inline-block; background: linear-gradient(135deg, #E6007E 0%, #C4006B 100%); color: #ffffff; text-decoration: none; font-size: 14px; font-weight: bold; padding: 14px 28px; border-radius: 12px; box-shadow: 0 4px 12px rgba(230, 0, 126, 0.3);">
+            فتح لوحة موارد النظام والتحليلات التفصيلية ←
+          </a>
+        </div>
+      </td>
+    </tr>
+
+    <!-- Footer -->
+    <tr>
+      <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 16px 24px; text-align: center; font-size: 11px; color: #94a3b8;">
+        تم إرسال هذا الإشعار تلقائياً من خادم غزل بناءً على قياسات PostgreSQL و Supabase الحقيقية.
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+    `.trim();
+
+    const response = await resend.emails.send({
+      from,
+      to,
+      subject: `🚨 [تنبيه موارد GHAZAL] ${payload.alertTitleAr}`,
+      html: htmlContent,
+    });
+
+    if (response.error) {
+      console.error('[Resend Resource Alert Error]:', response.error);
+      return { success: false, error: response.error.message };
+    }
+
+    console.log(`[Resend Resource Alert Sent] Alert dispatched (ID: ${response.data?.id})`);
+    return { success: true, id: response.data?.id };
+  } catch (err: any) {
+    console.error('[Resend Resource Alert Exception]:', err?.message || err);
+    return { success: false, error: err?.message || String(err) };
+  }
+}
+
+
 

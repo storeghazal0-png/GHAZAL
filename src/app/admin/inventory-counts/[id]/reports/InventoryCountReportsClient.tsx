@@ -234,28 +234,6 @@ export default function InventoryCountReportsClient({ count }: { count: any }) {
           </button>
 
           <button
-            onClick={() => setSelectedReport('DAMAGED')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              selectedReport === 'DAMAGED'
-                ? 'bg-amber-700 text-white shadow-xs'
-                : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
-            }`}
-          >
-            التالفة ({count.items.filter((x: any) => x.damagedQuantity > 0).length})
-          </button>
-
-          <button
-            onClick={() => setSelectedReport('NEAR_EXPIRY')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              selectedReport === 'NEAR_EXPIRY'
-                ? 'bg-purple-700 text-white shadow-xs'
-                : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
-            }`}
-          >
-            القريبة من الانتهاء ({count.items.filter((x: any) => x.nearExpiryQuantity > 0).length})
-          </button>
-
-          <button
             onClick={() => setSelectedReport('CATEGORY')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
               selectedReport === 'CATEGORY'
@@ -372,17 +350,10 @@ export default function InventoryCountReportsClient({ count }: { count: any }) {
                     <td className="py-3 px-4 font-mono font-black text-emerald-800 text-left">{count.summary.totalValidQuantity} قطعة</td>
                   </tr>
                   <tr className="bg-rose-50/40">
-                    <td className="py-3 px-4 font-bold text-rose-900">عدد القطع المنتهية الصلاحية والتالفة</td>
+                    <td className="py-3 px-4 font-bold text-rose-900">عدد القطع المنتهية الصلاحية</td>
                     <td className="py-3 px-4 font-mono font-black text-rose-800 text-left">
-                      {count.summary.totalExpiredQuantity + count.summary.totalDamagedQuantity} قطعة
-                      <span className="text-[10px] text-zinc-500 mr-2 font-normal">
-                        ({count.summary.totalExpiredQuantity} منتهية / {count.summary.totalDamagedQuantity} تالفة)
-                      </span>
+                      {count.summary.totalExpiredQuantity} قطعة
                     </td>
-                  </tr>
-                  <tr>
-                    <td className="py-3 px-4 font-bold text-purple-900">القطع القريبة من الانتهاء (جزء من الصالح)</td>
-                    <td className="py-3 px-4 font-mono font-bold text-purple-800 text-left">{count.summary.totalNearExpiryQuantity} قطعة</td>
                   </tr>
                   
                   <tr className="border-t-2 border-zinc-900 bg-zinc-100/90 font-bold">
@@ -434,8 +405,6 @@ export default function InventoryCountReportsClient({ count }: { count: any }) {
                     <th className="py-2.5 px-2 text-center">سعر البيع</th>
                     <th className="py-2.5 px-2 text-center bg-zinc-800">صالح</th>
                     <th className="py-2.5 px-2 text-center bg-zinc-800">منتهي</th>
-                    <th className="py-2.5 px-2 text-center bg-zinc-800">تالف</th>
-                    <th className="py-2.5 px-2 text-center bg-zinc-800">قريب</th>
                     <th className="py-2.5 px-2 text-center">إجمالي القطع</th>
                     <th className="py-2.5 px-2 text-center">قيمة التكلفة</th>
                     <th className="py-2.5 px-2 text-center">القيمة البيعية</th>
@@ -474,12 +443,6 @@ export default function InventoryCountReportsClient({ count }: { count: any }) {
                       </td>
                       <td className="py-2 px-2 text-center font-black text-rose-600 bg-rose-50/30">
                         {it.expiredQuantity > 0 ? it.expiredQuantity : '0'}
-                      </td>
-                      <td className="py-2 px-2 text-center font-black text-amber-600 bg-amber-50/30">
-                        {it.damagedQuantity > 0 ? it.damagedQuantity : '0'}
-                      </td>
-                      <td className="py-2 px-2 text-center text-purple-700">
-                        {it.nearExpiryQuantity > 0 ? it.nearExpiryQuantity : '0'}
                       </td>
                       <td className="py-2 px-2 text-center font-black text-zinc-900 bg-zinc-100/50">
                         {it.totalQuantity}

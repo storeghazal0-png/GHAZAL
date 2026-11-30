@@ -234,12 +234,12 @@ export default function InventoryCountDetailClient({ count: initialCount }: { co
         </div>
 
         <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 shadow-xs bg-rose-50/20">
-          <div className="text-rose-700 text-xs font-bold mb-1">المنتهي والتالف</div>
+          <div className="text-rose-700 text-xs font-bold mb-1">القطع المنتهية</div>
           <div className="text-xl font-black font-mono text-rose-700">
-            {count.summary.totalExpiredQuantity + count.summary.totalDamagedQuantity} قطعة
+            {count.summary.totalExpiredQuantity} قطعة
           </div>
           <div className="text-[11px] text-rose-700/80 font-mono mt-1">
-            منتهية: {count.summary.totalExpiredQuantity} • تالفة: {count.summary.totalDamagedQuantity}
+            خسارة المنتهي بالتكلفة
           </div>
         </div>
 
@@ -317,9 +317,6 @@ export default function InventoryCountDetailClient({ count: initialCount }: { co
                   <th className="py-3 px-3 text-center">سعر البيع</th>
                   <th className="py-3 px-3 text-center">صالحة</th>
                   <th className="py-3 px-3 text-center">منتهية</th>
-                  <th className="py-3 px-3 text-center">تالفة</th>
-                  <th className="py-3 px-3 text-center">قريبة الانتهاء</th>
-                  <th className="py-3 px-3 text-center">تاريخ الانتهاء</th>
                   <th className="py-3 px-3 text-center">إجمالي القطع</th>
                   <th className="py-3 px-3 text-center">إجمالي التكلفة</th>
                   <th className="py-3 px-3 text-center">القيمة البيعية</th>
@@ -370,18 +367,6 @@ export default function InventoryCountDetailClient({ count: initialCount }: { co
 
                     <td className="py-3 px-3 text-center font-black text-rose-600">
                       {it.expiredQuantity > 0 ? it.expiredQuantity : '0'}
-                    </td>
-
-                    <td className="py-3 px-3 text-center font-black text-amber-600">
-                      {it.damagedQuantity > 0 ? it.damagedQuantity : '0'}
-                    </td>
-
-                    <td className="py-3 px-3 text-center text-purple-700">
-                      {it.nearExpiryQuantity > 0 ? it.nearExpiryQuantity : '0'}
-                    </td>
-
-                    <td className="py-3 px-3 text-center text-zinc-500 whitespace-nowrap text-[11px]">
-                      {it.expiryDate ? new Date(it.expiryDate).toLocaleDateString('ar-JO') : '—'}
                     </td>
 
                     <td className="py-3 px-3 text-center font-black text-zinc-900">
