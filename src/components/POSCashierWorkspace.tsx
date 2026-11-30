@@ -290,14 +290,14 @@ export function POSCashierWorkspace({
   const [printingSettings, setPrintingSettings] = useState<PrintingSettingsRecord>(() => {
     if (initialPrintingSettings) {
       return {
-        printEngine: initialPrintingSettings.printEngine || 'windows',
+        printEngine: initialPrintingSettings.printEngine === 'windows' ? 'windows-normal' : (initialPrintingSettings.printEngine || 'windows-normal'),
         receiptPaperWidth: initialPrintingSettings.receiptPaperWidth || '80mm',
-        receiptContentWidthMm: initialPrintingSettings.receiptContentWidthMm || (initialPrintingSettings.receiptPaperWidth === '58mm' ? 52 : 72),
+        receiptContentWidthMm: initialPrintingSettings.receiptContentWidthMm || (initialPrintingSettings.receiptPaperWidth === '58mm' ? 52 : 70),
         receiptOffsetXmm: initialPrintingSettings.receiptOffsetXmm ?? 0,
         receiptOffsetYmm: initialPrintingSettings.receiptOffsetYmm ?? 0,
         receiptFontSize: initialPrintingSettings.receiptFontSize || 11,
         receiptScale: initialPrintingSettings.receiptScale || 1,
-        printerName: initialPrintingSettings.printerName || '',
+        printerName: initialPrintingSettings.printerName || 'XP-80C',
         printerDriverName: initialPrintingSettings.printerDriverName || '',
         printerPortName: initialPrintingSettings.printerPortName || '',
         printerDpi: initialPrintingSettings.printerDpi || 203,
@@ -319,14 +319,14 @@ export function POSCashierWorkspace({
       };
     }
     return {
-      printEngine: 'windows',
+      printEngine: 'windows-normal',
       receiptPaperWidth: '80mm',
-      receiptContentWidthMm: 72,
+      receiptContentWidthMm: 70,
       receiptOffsetXmm: 0,
       receiptOffsetYmm: 0,
       receiptFontSize: 11,
       receiptScale: 1,
-      printerName: '',
+      printerName: 'XP-80C',
       printerDriverName: '',
       printerPortName: '',
       printerDpi: 203,

@@ -31,9 +31,9 @@ function logPrintEvent(event: Record<string, unknown>) {
 const DEFAULT_CONFIG: DeviceConfig = {
   terminalId: 'POS-TERMINAL-01',
   serverUrl: 'https://www.ghazal-mackup.com/pos/cashier',
-  printerName: '',
+  printerName: 'XP-80C',
   autoKickDrawer: true,
-  printEngine: 'windows',
+  printEngine: 'windows-normal',
   printerDpi: 203,
   printableWidthDots: 576,
   feedLines: 4,
@@ -60,7 +60,10 @@ function loadConfig(): DeviceConfig {
           fs.writeFileSync(CONFIG_PATH, JSON.stringify({ ...DEFAULT_CONFIG, ...parsed, serverUrl: 'https://www.ghazal-mackup.com/pos/cashier' }, null, 2), 'utf-8');
         } catch (e) {}
       }
-      return { ...DEFAULT_CONFIG, ...parsed, serverUrl: 'https://www.ghazal-mackup.com/pos/cashier' };
+      const migrated = { ...DEFAULT_CONFIG, ...parsed, serverUrl: 'https://www.ghazal-mackup.com/pos/cashier' };
+      if (!migrated.printerName || migrated.printerName === 'PrinterPOS-80C' || migrated.printerName === 'printer-80') migrated.printerName = 'XP-80C';
+      if (!migrated.printEngine || migrated.printEngine === 'windows') migrated.printEngine = 'windows-normal';
+      return migrated;
     }
   } catch (err) {
     console.error('Error reading config file:', err);
@@ -357,7 +360,7 @@ ipcMain.handle('get-system-printers', async () => {
   const electronPrinters = await mainWindow.webContents.getPrintersAsync();
   let windowsPrinters: any[] = [];
   try {
-    const result = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,Type,Shared,WorkOffline | ConvertTo-Json -Compress'], { windowsHide: true });
+    const result = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '$items=Get-Printer | ForEach-Object { $p=$_; $c=Get-PrintConfiguration -PrinterName $p.Name -ErrorAction SilentlyContinue; [pscustomobject]@{Name=$p.Name;DriverName=$p.DriverName;PortName=$p.PortName;PrinterStatus=$p.PrinterStatus;Type=$p.Type;Shared=$p.Shared;WorkOffline=$p.WorkOffline;PaperSize=$c.PaperSize;PaperWidth=$c.PaperWidth;PaperLength=$c.PaperLength;Color=$c.Color;DuplexingMode=$c.DuplexingMode} }; $items | ConvertTo-Json -Compress'], { windowsHide: true });
     const parsed = JSON.parse(result.stdout || '[]');
     windowsPrinters = Array.isArray(parsed) ? parsed : [parsed];
   } catch (error) { console.warn('Windows printer metadata unavailable:', error); }
@@ -370,12 +373,12 @@ ipcMain.handle('printer-diagnostics', async (_event, requestedName?: string) => 
   const printers = mainWindow ? await mainWindow.webContents.getPrintersAsync() : [];
   let windows: any[] = [];
   try {
-    const result = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,Type,Shared,WorkOffline | ConvertTo-Json -Compress'], { windowsHide: true });
+    const result = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '$items=Get-Printer | ForEach-Object { $p=$_; $c=Get-PrintConfiguration -PrinterName $p.Name -ErrorAction SilentlyContinue; [pscustomobject]@{Name=$p.Name;DriverName=$p.DriverName;PortName=$p.PortName;PrinterStatus=$p.PrinterStatus;Type=$p.Type;Shared=$p.Shared;WorkOffline=$p.WorkOffline;PaperSize=$c.PaperSize;PaperWidth=$c.PaperWidth;PaperLength=$c.PaperLength;Color=$c.Color;DuplexingMode=$c.DuplexingMode} }; $items | ConvertTo-Json -Compress'], { windowsHide: true });
     const parsed = JSON.parse(result.stdout || '[]'); windows = Array.isArray(parsed) ? parsed : [parsed];
   } catch (error) { windows = [{ error: error instanceof Error ? error.message : String(error) }]; }
   const electron = printers.find((p: any) => p.name === selectedName) || printers[0] || null;
   const win = windows.find((p: any) => p.Name === selectedName) || windows.find((p: any) => electron && p.Name === electron.name) || null;
-  const result = { selectedName, engine: config.printEngine || 'windows', electronVersion: process.versions.electron, chromeVersion: process.versions.chrome, nodeVersion: process.versions.node, appVersion: app.getVersion(), electron, windows: win, allWindowsPrinters: windows, pageSizeUnits: 'microns', expected: { paper: config.printableWidthDots === 512 ? '58/80mm variable' : '80mm / 72mm printable', dpi: config.printerDpi || 203, printableWidthDots: config.printableWidthDots || 576 } };
+  const result = { selectedName, engine: config.printEngine || 'windows-normal', electronVersion: process.versions.electron, chromeVersion: process.versions.chrome, nodeVersion: process.versions.node, appVersion: app.getVersion(), electron, windows: win, allWindowsPrinters: windows, pageSizeUnits: 'driver-default (custom pageSize disabled)', expected: { queueName: 'XP-80C', driver: 'XP-80C / XPrinter V7.77', port: 'USB001', paperForm: '80(72.1) x 297 mm', contentWidthMm: 70, forcePageSize: false, silentForInitialTest: false, dpi: config.printerDpi || 203, printableWidthDots: config.printableWidthDots || 576 } };
   logPrintEvent({ type: 'diagnostics', ...result });
   return result;
 });
@@ -388,7 +391,22 @@ ipcMain.handle('printer-test', async (_event, request: { kind: string; printerNa
   const started = Date.now();
   logPrintEvent({ type: 'test-start', kind: request.kind, printerName, engine: settings?.printEngine || config.printEngine, settings });
   try {
-    const result = await EscPosPrinterService.test(request.kind, printerName, settings);
+    const engine = settings?.printEngine || config.printEngine || 'windows-normal';
+    let result;
+    if (engine === 'escpos') {
+      result = await EscPosPrinterService.test(request.kind, printerName, settings);
+    } else {
+      const isFull = request.kind === 'full';
+      const payload: PrintReceiptPayload = {
+        invoiceNumber: isFull ? 'TEST-FULL-XP80C' : 'TEST-SIMPLE-XP80C', reference: isFull ? 'TEST-FULL-XP80C' : 'TEST-SIMPLE-XP80C', cashierName: 'Printer Diagnostic', date: new Date().toISOString(),
+        items: isFull ? Array.from({ length: 5 }, (_, i) => ({ name: `منتج غزل التجريبي ${i + 1}`, quantity: i + 1, unitPriceFils: 1250, totalFils: (i + 1) * 1250 })) : [{ name: 'اختبار بسيط XP-80C', quantity: 1, unitPriceFils: 1000, totalFils: 1000 }],
+        subtotalFils: isFull ? 18750 : 1000, taxFils: 0, discountFils: 0, grossTotalFils: isFull ? 18750 : 1000, paymentMethod: 'CASH',
+        settings: { ...settings, printerName, receiptPaperWidth: '80mm', receiptContentWidthMm: 70, receiptOffsetXmm: 0, receiptOffsetYmm: 0, receiptScale: 1 }
+      };
+      result = isFull
+        ? await ThermalPrinterService.printThermalReceipt(payload, printerName, engine === 'windows-silent', false)
+        : await ThermalPrinterService.printSimpleDiagnostic(printerName, engine === 'windows-silent');
+    }
     logPrintEvent({ type: 'test-result', kind: request.kind, printerName, elapsedMs: Date.now() - started, result });
     return result;
   } catch (error) {
@@ -433,7 +451,7 @@ ipcMain.handle('print-receipt', async (_event, payload: PrintReceiptPayload) => 
         'طابعة', 'إيصال', 'حرارية'
       ];
 
-      const foundThermal = printers.find(p => {
+      const foundThermal = printers.find(p => (p.name || '').toLowerCase() === 'xp-80c') || printers.find(p => {
         const n = (p.name || '').toLowerCase();
         const d = (p.description || '').toLowerCase();
         return thermalKeywords.some(kw => n.includes(kw) || d.includes(kw));
@@ -456,7 +474,8 @@ ipcMain.handle('print-receipt', async (_event, payload: PrintReceiptPayload) => 
     }
   }
 
-  const engine = payload.settings?.printEngine || config.printEngine || 'windows';
+  const requestedEngine = payload.settings?.printEngine || config.printEngine || 'windows-normal';
+  const engine = requestedEngine === 'windows' ? 'windows-normal' : requestedEngine;
   if (engine === 'escpos') {
     if (!targetPrinter) return { success: false, error: 'يجب اختيار اسم طابعة Windows لاستخدام ESC/POS RAW' };
     const started = Date.now();

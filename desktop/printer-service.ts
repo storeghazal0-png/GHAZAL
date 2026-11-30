@@ -6,15 +6,23 @@ const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (
 }[char] as string));
 
 export class ThermalPrinterService {
+  public static async printSimpleDiagnostic(printerName: string, silent: boolean): Promise<{ success: boolean; error?: string }> {
+    const html = '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><style>*{box-sizing:border-box}</style><body style="margin:0;padding:4mm;width:70mm;font-family:Arial,Tahoma,sans-serif;color:#000"><h2 style="text-align:center">GHAZAL POS</h2><p>اختبار طباعة بسيط</p><p dir="ltr">Printer: XP-80C</p><p>العرض: 70mm</p><hr><p style="text-align:center">--- END ---</p></body></html>';
+    const win = new BrowserWindow({ show: false, width: 320, height: 500, webPreferences: { nodeIntegration: false, contextIsolation: true } });
+    try {
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      await win.webContents.executeJavaScript('document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))');
+      return await new Promise(resolve => win.webContents.print({ silent, printBackground: true, deviceName: printerName, margins: { marginType: 'none' }, header: '', footer: '' }, (success, failureReason) => resolve(success ? { success: true } : { success: false, error: failureReason || 'فشل اختبار Windows' })));
+    } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+    finally { if (!win.isDestroyed()) win.close(); }
+  }
+
   public static async printThermalReceipt(payload: PrintReceiptPayload, printerName?: string, silent = true, forcePageSize = false): Promise<{ success: boolean; error?: string }> {
     const settings = payload.settings || {};
     const paperMm = settings.receiptPaperWidth === '58mm' ? 58 : 80;
-    const defaultContentMm = paperMm === 58 ? 52 : 72;
+    const defaultContentMm = paperMm === 58 ? 52 : 70;
     const contentMm = Math.max(30, Math.min(paperMm, Number(settings.receiptContentWidthMm) || defaultContentMm));
-    const offsetX = Math.max(-15, Math.min(15, Number(settings.receiptOffsetXmm) || 0));
-    const offsetY = Math.max(-20, Math.min(20, Number(settings.receiptOffsetYmm) || 0));
     const fontSize = Math.max(7, Math.min(18, Number(settings.receiptFontSize) || 11));
-    const scale = Math.max(0.7, Math.min(1.3, Number(settings.receiptScale) || 1));
     const footerLines = (settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.')
       .split('\n').filter(Boolean);
     const showLogo = settings.showShopLogo !== false;
@@ -27,7 +35,7 @@ export class ThermalPrinterService {
         * { box-sizing: border-box; }
         html, body { width: ${paperMm}mm; min-height: 0; margin: 0; padding: 0; overflow: visible !important; zoom: 1 !important; transform: none !important; }
         body { color: #000; font-family: Arial, Tahoma, sans-serif; font-size: ${fontSize}px; line-height: 1.35; }
-        #receipt { direction: ltr; width: ${contentMm / scale}mm; margin: 0 auto; padding: 1mm 0 3mm; transform: translateX(${offsetX}mm) translateY(${offsetY}mm) scale(${scale}); transform-origin: top center; }
+        #receipt { direction: ltr; width: ${contentMm}mm; margin: 0 auto; padding: 1mm 0 3mm; }
         #content { direction: rtl; text-align: right; }
         .center { text-align: center; } .bold { font-weight: 700; } .logo { font-size: 18px; font-weight: 900; letter-spacing: 2px; }
         .small { font-size: 9px; } .divider { border-top: 1px dashed #000; margin: 5px 0; } .double { border-top: 2px solid #000; margin: 5px 0; }
@@ -70,8 +78,8 @@ export class ThermalPrinterService {
         try {
           await printWindow.webContents.executeJavaScript('document.fonts.ready.then(() => Promise.all(Array.from(document.images).map(i => i.decode().catch(() => {}))))');
           await printWindow.webContents.executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
-          const metrics = await printWindow.webContents.executeJavaScript(`(() => { const r=document.getElementById('receipt').getBoundingClientRect(); return { height: Math.ceil(document.documentElement.scrollHeight), width: Math.ceil(r.width), scale: ${scale} }; })()`);
-          const heightMicrons = Math.max(50000, Math.ceil(metrics.height * 25400 / 96 * metrics.scale + Math.max(0, offsetY) * 1000 + 8000));
+          const metrics = await printWindow.webContents.executeJavaScript(`(() => { const r=document.getElementById('receipt').getBoundingClientRect(); return { height: Math.ceil(document.documentElement.scrollHeight), width: Math.ceil(r.width) }; })()`);
+          const heightMicrons = Math.max(50000, Math.ceil(metrics.height * 25400 / 96 + 8000));
           const printOptions: Electron.WebContentsPrintOptions = { silent, printBackground: true, deviceName: printerName || '', margins: { marginType: 'none' }, header: '', footer: '' };
           if (forcePageSize) printOptions.pageSize = { width: Math.round(paperMm * 1000), height: heightMicrons };
           printWindow.webContents.print(printOptions, (success, failureReason) => {

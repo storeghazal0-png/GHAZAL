@@ -500,14 +500,14 @@ export interface PrintingSettingsRecord {
 }
 
 const defaultPrintingSettings: PrintingSettingsRecord = {
-  printEngine: 'windows',
+  printEngine: 'windows-normal',
   receiptPaperWidth: '80mm',
-  receiptContentWidthMm: 72,
+  receiptContentWidthMm: 70,
   receiptOffsetXmm: 0,
   receiptOffsetYmm: 0,
   receiptFontSize: 11,
   receiptScale: 1,
-  printerName: '',
+  printerName: 'XP-80C',
   printerDriverName: '',
   printerPortName: '',
   printerDpi: 203,
