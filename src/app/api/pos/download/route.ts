@@ -14,6 +14,11 @@ export async function GET(request: NextRequest) {
 
     // 1. ZIP File download (115MB Bundle)
     if (fileType === 'zip') {
+      const localZipPath = path.join(process.cwd(), 'public', 'downloads', 'GHAZAL-POS-Setup.zip');
+      if (fs.existsSync(localZipPath)) {
+        // Prefer the ZIP shipped with this build; keep the release URL as a fallback for hosts that omit large public assets.
+        return NextResponse.redirect(new URL('/downloads/GHAZAL-POS-Setup.zip', request.url), 302);
+      }
       const zipUrl = process.env.POS_ZIP_DOWNLOAD_URL || GITHUB_RELEASE_ZIP_URL;
       // Redirect to high-speed CDN to avoid Netlify 50MB serverless limit and guarantee instant downloads
       return NextResponse.redirect(zipUrl, 302);

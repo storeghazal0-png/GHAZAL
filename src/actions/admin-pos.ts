@@ -472,6 +472,12 @@ export async function deletePromotion(id: string) {
 // ====================================================================
 export interface PrintingSettingsRecord {
   receiptPaperWidth: '80mm' | '58mm';
+  receiptContentWidthMm: number;
+  receiptOffsetXmm: number;
+  receiptOffsetYmm: number;
+  receiptFontSize: number;
+  receiptScale: number;
+  printerName: string;
   showShopLogo: boolean;
   receiptHeader: string;
   shopSubtitle?: string;
@@ -488,6 +494,12 @@ export interface PrintingSettingsRecord {
 
 const defaultPrintingSettings: PrintingSettingsRecord = {
   receiptPaperWidth: '80mm',
+  receiptContentWidthMm: 72,
+  receiptOffsetXmm: 0,
+  receiptOffsetYmm: 0,
+  receiptFontSize: 11,
+  receiptScale: 1,
+  printerName: '',
   showShopLogo: true,
   receiptHeader: 'محل غزل للمكياج والعناية',
   shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',

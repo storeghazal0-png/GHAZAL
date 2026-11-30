@@ -262,6 +262,14 @@ function createWindow() {
 
   // Intercept navigation away from dead Netlify domains
   mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    try {
+      const destination = new URL(navigationUrl);
+      if (destination.pathname.startsWith('/admin')) {
+        event.preventDefault();
+        loadTarget('https://www.ghazal-mackup.com/pos/cashier');
+        return;
+      }
+    } catch {}
     if (navigationUrl.includes('netlify.app') || navigationUrl.includes('ghazal-store-jo')) {
       event.preventDefault();
       loadTarget('https://www.ghazal-mackup.com/pos/cashier');
@@ -338,7 +346,11 @@ ipcMain.handle('get-system-printers', async () => {
 
 ipcMain.handle('print-receipt', async (_event, payload: PrintReceiptPayload) => {
   const config = loadConfig();
-  let targetPrinter = config.printerName;
+  let targetPrinter = payload.settings?.printerName || config.printerName;
+  if (targetPrinter && targetPrinter !== config.printerName) {
+    config.printerName = targetPrinter;
+    saveConfig(config);
+  }
 
   // Auto-detect thermal/receipt printer automatically if not explicitly pinned
   if (!targetPrinter && mainWindow) {

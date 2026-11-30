@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Printer, Tag, Save, CheckCircle2, RefreshCw, Barcode, FileText, Image as ImageIcon
 } from 'lucide-react';
@@ -14,6 +14,53 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
   const [settings, setSettings] = useState<PrintingSettingsRecord>(initialSettings);
   const [isLoading, setIsLoading] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [printerNames, setPrinterNames] = useState<string[]>([]);
+  const [testMessage, setTestMessage] = useState('');
+
+  useEffect(() => {
+    const api = (window as any).electronAPI;
+    if (!api?.getPrinters) return;
+    api.getPrinters().then((printers: Array<{ name?: string }>) => setPrinterNames(printers.map(p => p.name || '').filter(Boolean))).catch(() => {});
+  }, []);
+
+  const handleTestPrint = async () => {
+    const api = (window as any).electronAPI;
+    setIsLoading(true);
+    setTestMessage(api?.printReceipt ? 'جارٍ إرسال فواتير الاختبار (1، 5، 20، 50 منتجاً)…' : 'جارٍ تجهيز معاينة الطباعة بأحجام 1، 5، 20، 50 منتجاً…');
+    const now = new Date();
+    const sizes = [1, 5, 20, 50];
+    const invoices = sizes.map(count => ({
+      invoiceNumber: `TEST-${String(count).padStart(2, '0')}`, reference: `TEST-${String(count).padStart(2, '0')}`, cashierName: 'اختبار الطابعة',
+      date: now.toLocaleString('ar-JO-u-nu-latn'),
+      items: Array.from({ length: count }, (_, i) => ({ name: `منتج تجريبي ${i + 1}`, quantity: 1, unitPriceFils: 1250, totalFils: 1250 })),
+      subtotalFils: count * 1250, taxFils: 0, discountFils: 0, grossTotalFils: count * 1250, paymentMethod: 'CASH', settings
+    }));
+    try {
+      if (api?.printReceipt) {
+        for (const invoice of invoices) {
+          const result = await api.printReceipt(invoice);
+          if (!result?.success) throw new Error(result?.error || `فشل اختبار ${invoice.items.length} منتجاً`);
+        }
+        setTestMessage('تم إرسال الفواتير الأربع إلى طابعة جهاز الكاشير.');
+      } else {
+        const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+        const paper = settings.receiptPaperWidth === '58mm' ? 58 : 80;
+        const content = Math.min(paper, Math.max(30, settings.receiptContentWidthMm || (paper === 58 ? 52 : 72)));
+        const receipts = invoices.map(invoice => `<article><header><b>GHAZAL</b><div>${escape(settings.receiptHeader || 'محل غزل للمكياج والعناية')}</div><small>فاتورة اختبار — ${invoice.items.length} منتجاً — ${invoice.reference}</small></header><table>${invoice.items.map(item => `<tr><td>${escape(item.name)}</td><td>1</td><td>1.250</td></tr>`).join('')}</table><hr><b>الإجمالي: ${(invoice.grossTotalFils / 1000).toFixed(3)} د.أ</b><footer>${escape(settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️').replace(/\n/g, '<br>')}</footer></article>`).join('');
+        const frame = document.createElement('iframe');
+        frame.style.cssText = `position:fixed;width:${paper}mm;height:1000px;left:-10000px;top:0;pointer-events:none;border:0`;
+        document.body.appendChild(frame);
+        const doc = frame.contentDocument!;
+        doc.open(); doc.write(`<!doctype html><html lang="ar"><head><meta charset="utf-8"><style>@page{size:${paper}mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${paper}mm;height:auto;overflow:visible;font-family:Arial,Tahoma,sans-serif}article{direction:rtl;width:${content}mm;margin:0 auto;padding:2mm 0 8mm;font-size:${(settings.receiptFontSize || 11) * (settings.receiptScale || 1)}px;line-height:1.4;position:relative;left:${settings.receiptOffsetXmm || 0}mm;top:${settings.receiptOffsetYmm || 0}mm;break-after:page;page-break-after:always}header,footer{text-align:center}table{width:100%;border-collapse:collapse;font-size:10px}td{padding:2px 0;border-bottom:1px dotted #aaa}td:nth-child(2){text-align:center}td:last-child{direction:ltr;text-align:left}hr{border:0;border-top:1px dashed #000}</style></head><body>${receipts}</body></html>`); doc.close();
+        await (doc.fonts?.ready || Promise.resolve());
+        frame.contentWindow?.addEventListener('afterprint', () => frame.remove(), { once: true });
+        frame.contentWindow?.focus(); frame.contentWindow?.print();
+        setTestMessage('فُتحت معاينة النظام لأربع فواتير تجريبية. اختر طابعة الكاشير من نافذة الطباعة.');
+      }
+    } catch (error) {
+      setTestMessage(`تعذر الاختبار: ${error instanceof Error ? error.message : 'خطأ غير معروف'}`);
+    } finally { setIsLoading(false); }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +123,7 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setSettings(s => ({ ...s, receiptPaperWidth: '80mm' }))}
+                onClick={() => setSettings(s => ({ ...s, receiptPaperWidth: '80mm', receiptContentWidthMm: 72 }))}
                 className={`py-3 rounded-2xl font-bold border transition ${
                   settings.receiptPaperWidth === '80mm'
                     ? 'bg-zinc-900 text-white border-zinc-900 shadow-xs'
@@ -87,7 +134,7 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
               </button>
               <button
                 type="button"
-                onClick={() => setSettings(s => ({ ...s, receiptPaperWidth: '58mm' }))}
+                onClick={() => setSettings(s => ({ ...s, receiptPaperWidth: '58mm', receiptContentWidthMm: 52 }))}
                 className={`py-3 rounded-2xl font-bold border transition ${
                   settings.receiptPaperWidth === '58mm'
                     ? 'bg-zinc-900 text-white border-zinc-900 shadow-xs'
@@ -98,6 +145,20 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
               </button>
             </div>
           </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block font-bold text-zinc-700">اسم الطابعة في Windows:
+              {printerNames.length > 0 ? <select value={settings.printerName || ''} onChange={e => setSettings(s => ({ ...s, printerName: e.target.value }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl"><option value="">الطابعة الافتراضية / اكتشاف تلقائي</option>{printerNames.map(name => <option key={name} value={name}>{name}</option>)}</select> : <input value={settings.printerName || ''} onChange={e => setSettings(s => ({ ...s, printerName: e.target.value }))} placeholder="اكتب اسم الطابعة كما يظهر في Windows" className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" />}
+            </label>
+            <label className="block font-bold text-zinc-700">عرض المحتوى (مم):
+              <input type="number" min={30} max={settings.receiptPaperWidth === '58mm' ? 58 : 80} step="0.5" value={settings.receiptContentWidthMm} onChange={e => setSettings(s => ({ ...s, receiptContentWidthMm: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" />
+            </label>
+            <label className="block font-bold text-zinc-700">الإزاحة الأفقية (مم):<input type="number" min={-15} max={15} step="0.5" value={settings.receiptOffsetXmm} onChange={e => setSettings(s => ({ ...s, receiptOffsetXmm: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
+            <label className="block font-bold text-zinc-700">الإزاحة العمودية (مم):<input type="number" min={-20} max={20} step="0.5" value={settings.receiptOffsetYmm} onChange={e => setSettings(s => ({ ...s, receiptOffsetYmm: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
+            <label className="block font-bold text-zinc-700">حجم الخط (px):<input type="number" min={7} max={18} step="0.5" value={settings.receiptFontSize} onChange={e => setSettings(s => ({ ...s, receiptFontSize: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
+            <label className="block font-bold text-zinc-700">نسبة التكبير (%):<input type="number" min={70} max={130} step="1" value={Math.round(settings.receiptScale * 100)} onChange={e => setSettings(s => ({ ...s, receiptScale: Number(e.target.value) / 100 }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
+          </div>
+          <div className="flex items-center gap-3"><button type="button" onClick={handleTestPrint} disabled={isLoading} className="px-4 py-2 rounded-xl bg-zinc-900 text-white font-bold disabled:opacity-50">اختبار الطباعة (1، 5، 20، 50 منتجاً)</button><span className="text-zinc-600">{testMessage}</span></div>
 
           <div>
             <label className="block font-bold text-zinc-700 mb-1">الترويسة العلوية للإيصال (اسم المحل):</label>
@@ -180,7 +241,7 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
           <div className="p-4 bg-zinc-50 rounded-2xl border border-zinc-200 space-y-2">
             <span className="font-bold text-zinc-600 text-[11px] block">معاينة الفاتورة الحرارية الحية (تتحدث مباشرة):</span>
             <div 
-              style={{ maxWidth: settings.receiptPaperWidth === '58mm' ? '220px' : '280px' }}
+              style={{ width: `min(100%, ${settings.receiptContentWidthMm * 3.78}px)`, marginInline: 'auto', position: 'relative', left: `${settings.receiptOffsetXmm * 3.78}px`, top: `${settings.receiptOffsetYmm * 3.78}px`, fontSize: `${settings.receiptFontSize * settings.receiptScale}px` }}
               className="bg-white p-3 rounded-xl border border-zinc-300 mx-auto text-center font-mono text-[10px] text-zinc-900 shadow-sm space-y-1"
             >
               {settings.showShopLogo !== false && (

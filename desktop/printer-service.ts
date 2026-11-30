@@ -1,205 +1,87 @@
 import { BrowserWindow } from 'electron';
 import { PrintReceiptPayload } from './preload';
 
+const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[char] as string));
+
 export class ThermalPrinterService {
-  /**
-   * Generates dynamic 80mm/58mm thermal receipt HTML and prints silently
-   */
-  public static async printThermalReceipt(
-    payload: PrintReceiptPayload,
-    printerName?: string
-  ): Promise<{ success: boolean; error?: string }> {
+  public static async printThermalReceipt(payload: PrintReceiptPayload, printerName?: string): Promise<{ success: boolean; error?: string }> {
+    const settings = payload.settings || {};
+    const paperMm = settings.receiptPaperWidth === '58mm' ? 58 : 80;
+    const defaultContentMm = paperMm === 58 ? 52 : 72;
+    const contentMm = Math.max(30, Math.min(paperMm, Number(settings.receiptContentWidthMm) || defaultContentMm));
+    const offsetX = Math.max(-15, Math.min(15, Number(settings.receiptOffsetXmm) || 0));
+    const offsetY = Math.max(-20, Math.min(20, Number(settings.receiptOffsetYmm) || 0));
+    const fontSize = Math.max(7, Math.min(18, Number(settings.receiptFontSize) || 11));
+    const scale = Math.max(0.7, Math.min(1.3, Number(settings.receiptScale) || 1));
+    const footerLines = (settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.')
+      .split('\n').filter(Boolean);
+    const showLogo = settings.showShopLogo !== false;
+    const rows = payload.items.map((item) => `
+      <tr><td><div class="bold">${escapeHtml(item.name)}</div>${item.shade && item.shade !== 'كاش' && item.shade !== 'Standard' ? `<div class="shade">درجة: ${escapeHtml(item.shade)}</div>` : ''}</td>
+      <td class="quantity">${escapeHtml(item.quantity)}</td><td class="amount">${(item.totalFils / 1000).toFixed(3)}</td></tr>`).join('');
+    const html = `<!doctype html><html lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <style>
+        @page { size: ${paperMm}mm auto; margin: 0; }
+        * { box-sizing: border-box; }
+        html, body { width: ${paperMm}mm; min-height: 0; margin: 0; padding: 0; overflow: visible !important; zoom: 1 !important; transform: none !important; }
+        body { color: #000; font-family: Arial, Tahoma, sans-serif; font-size: ${fontSize}px; line-height: 1.35; }
+        #receipt { direction: ltr; width: ${contentMm / scale}mm; margin: 0 auto; padding: 1mm 0 3mm; transform: translateX(${offsetX}mm) translateY(${offsetY}mm) scale(${scale}); transform-origin: top center; }
+        #content { direction: rtl; text-align: right; }
+        .center { text-align: center; } .bold { font-weight: 700; } .logo { font-size: 18px; font-weight: 900; letter-spacing: 2px; }
+        .small { font-size: 9px; } .divider { border-top: 1px dashed #000; margin: 5px 0; } .double { border-top: 2px solid #000; margin: 5px 0; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10px; }
+        th { border-bottom: 1px solid #000; padding: 2.5px 0; text-align: right; } td { padding: 2.5px 0; vertical-align: top; overflow-wrap: anywhere; }
+        .quantity { text-align: center; } .amount { text-align: left; direction: ltr; } .totals { display: flex; justify-content: space-between; gap: 2mm; margin-bottom: 2px; }
+        .money { direction: ltr; white-space: nowrap; } .grand { font-size: 13px; font-weight: 900; margin: 4px 0; } .shade { font-size: 8px; }
+        @media print { html, body { height: auto !important; overflow: visible !important; } }
+      </style></head><body><main id="receipt"><div id="content">
+        <header class="center">${showLogo ? '<div class="logo">GHAZAL</div>' : ''}
+          <div class="bold" style="font-size:12px;margin-top:2px">${escapeHtml(settings.receiptHeader || 'محل غزل للمكياج والعناية')}</div>
+          <div class="small">${escapeHtml(settings.shopAddress || 'عين الباشا - شارع القدس')}</div>
+          <div class="small" dir="ltr">هاتف: ${escapeHtml(settings.shopPhone || '+962776299243')}</div><div class="divider"></div>
+          <div class="bold">فاتورة مبيعات نقدية</div><div class="small">رقم: ${escapeHtml(payload.invoiceNumber || payload.reference)}</div>
+          <div class="small">المرجع: ${escapeHtml(payload.reference)}</div><div class="small">التاريخ: ${escapeHtml(payload.date)}</div><div class="small">الكاشير: ${escapeHtml(payload.cashierName)}</div>
+        </header><div class="divider"></div><table><thead><tr><th style="width:52%">الصنف</th><th style="width:15%;text-align:center">الكمية</th><th style="width:33%;text-align:left">المجموع</th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="divider"></div><div class="totals"><span>المجموع الفرعي:</span><span class="money">${(payload.subtotalFils / 1000).toFixed(3)} د.أ</span></div>
+        ${payload.discountFils > 0 ? `<div class="totals"><span>الخصم:</span><span class="money">-${(payload.discountFils / 1000).toFixed(3)} د.أ</span></div>` : ''}
+        ${payload.taxFils > 0 ? `<div class="totals"><span>ضريبة المبيعات:</span><span class="money">${(payload.taxFils / 1000).toFixed(3)} د.أ</span></div>` : ''}
+        <div class="double"></div><div class="totals grand"><span>الإجمالي المستحق:</span><span class="money">${(payload.grossTotalFils / 1000).toFixed(3)} د.أ</span></div>
+        <div class="divider"></div><div class="totals small"><span>طريقة الدفع:</span><span>${payload.paymentMethod === 'CARD' ? 'بطاقة (فيزا)' : payload.paymentMethod === 'CREDIT' ? 'بيع آجل (ذمم)' : 'نقدي (كاش)'}</span></div>
+        ${payload.amountTenderedFils ? `<div class="totals small"><span>المبلغ المستلم:</span><span class="money">${(payload.amountTenderedFils / 1000).toFixed(3)} د.أ</span></div><div class="totals bold"><span>الباقي للعميل:</span><span class="money">${((payload.changeDueFils || 0) / 1000).toFixed(3)} د.أ</span></div>` : ''}
+        <div class="divider"></div><footer class="center small">${footerLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}
+        ${settings.showBarcodeOnReceipt !== false ? `<div style="margin-top:6px;font-family:monospace">*${escapeHtml(payload.reference)}*</div>` : ''}</footer>
+      </div></main></body></html>`;
+
     return new Promise((resolve) => {
-      // Hidden window for rendering receipt
-      const printWindow = new BrowserWindow({
-        show: false,
-        width: 340,
-        height: 700,
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true
+      const printWindow = new BrowserWindow({ show: false, width: Math.ceil(paperMm * 96 / 25.4), height: 100, webPreferences: { nodeIntegration: false, contextIsolation: true } });
+      let finished = false;
+      const finish = (result: { success: boolean; error?: string }) => {
+        if (finished) return;
+        finished = true;
+        if (!printWindow.isDestroyed()) printWindow.close();
+        resolve(result);
+      };
+      const timeout = setTimeout(() => finish({ success: false, error: 'انتهت مهلة تجهيز الفاتورة للطباعة' }), 30000);
+      printWindow.webContents.once('did-fail-load', (_event, code, description) => { clearTimeout(timeout); finish({ success: false, error: `${code}: ${description}` }); });
+      printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).then(async () => {
+        if (finished) return;
+        try {
+          await printWindow.webContents.executeJavaScript('document.fonts.ready.then(() => Promise.all(Array.from(document.images).map(i => i.decode().catch(() => {}))))');
+          await printWindow.webContents.executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+          const metrics = await printWindow.webContents.executeJavaScript(`(() => { const r=document.getElementById('receipt').getBoundingClientRect(); return { height: Math.ceil(document.documentElement.scrollHeight), width: Math.ceil(r.width), scale: ${scale} }; })()`);
+          const heightMicrons = Math.max(50000, Math.ceil(metrics.height * 25400 / 96 * metrics.scale + Math.max(0, offsetY) * 1000 + 8000));
+          const pageSize = { width: Math.round(paperMm * 1000), height: heightMicrons };
+          printWindow.webContents.print({ silent: true, printBackground: true, deviceName: printerName || '', margins: { marginType: 'none' }, pageSize }, (success, failureReason) => {
+            clearTimeout(timeout);
+            finish(success ? { success: true } : { success: false, error: failureReason || 'تعذر إرسال الفاتورة للطابعة' });
+          });
+        } catch (error) {
+          clearTimeout(timeout);
+          finish({ success: false, error: error instanceof Error ? error.message : 'تعذر تجهيز الفاتورة للطباعة' });
         }
-      });
-
-      const settings = payload.settings || {};
-      const paperWidth = settings.receiptPaperWidth === '58mm' ? '58mm' : '80mm';
-      const contentWidth = settings.receiptPaperWidth === '58mm' ? '52mm' : '72mm';
-      const showLogo = settings.showShopLogo !== false;
-      const headerTitle = settings.receiptHeader || 'محل غزل للمكياج والعناية';
-      const address = settings.shopAddress || 'عين الباشا - شارع القدس';
-      const phone = settings.shopPhone || '+962776299243';
-      const footerLines = settings.receiptFooter
-        ? settings.receiptFooter.split('\n').filter(Boolean)
-        : ['شكراً لتسوقكم من محل غزل ❤️', 'البضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة.'];
-      const showBarcode = settings.showBarcodeOnReceipt !== false;
-
-      const receiptHtml = `
-        <!DOCTYPE html>
-        <html dir="rtl" lang="ar">
-        <head>
-          <meta charset="utf-8">
-          <style>
-            @page {
-              margin: 0;
-              size: ${paperWidth} auto;
-            }
-            * { box-sizing: border-box; }
-            body {
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, Arial, sans-serif;
-              font-size: 11px;
-              color: #000;
-              width: ${contentWidth};
-              margin: 0 auto;
-              padding: 4px 0 16px 0;
-              line-height: 1.35;
-            }
-            .text-center { text-align: center; }
-            .text-end { text-align: left; }
-            .font-bold { font-weight: bold; }
-            .logo-text { font-size: 18px; font-weight: 900; letter-spacing: 2px; }
-            .sub-title { font-size: 10px; margin-top: 2px; }
-            .divider { border-top: 1px dashed #000; margin: 5px 0; }
-            .double-divider { border-top: 2px solid #000; margin: 5px 0; }
-            table { width: 100%; border-collapse: collapse; font-size: 10px; }
-            th { border-bottom: 1px solid #000; padding: 2.5px 0; text-align: right; }
-            td { padding: 2.5px 0; vertical-align: top; }
-            .totals-row { display: flex; justify-content: space-between; margin-bottom: 2px; }
-            .grand-total { font-size: 13px; font-weight: 900; margin: 4px 0; }
-            .barcode-box { margin-top: 6px; text-align: center; font-family: monospace; font-size: 10px; }
-          </style>
-        </head>
-        <body>
-          <div class="text-center">
-            ${showLogo ? '<div class="logo-text">GHAZAL</div>' : ''}
-            <div class="font-bold" style="font-size: 12px; margin-top: 2px;">${headerTitle}</div>
-            <div style="font-size: 9px; color: #333;">${address}</div>
-            <div style="font-size: 9px; color: #333;" dir="ltr">هاتف: ${phone}</div>
-            <div class="divider"></div>
-            <div class="font-bold">فاتورة مبيعات نقدية</div>
-            <div style="font-size: 9px;">رقم: ${payload.invoiceNumber || payload.reference}</div>
-            <div style="font-size: 9px;">المرجع: ${payload.reference}</div>
-            <div style="font-size: 9px;">التاريخ: ${payload.date}</div>
-            <div style="font-size: 9px;">الكاشير: ${payload.cashierName}</div>
-          </div>
-
-          <div class="divider"></div>
-
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 52%;">الصنف</th>
-                <th style="width: 15%; text-align: center;">الكمية</th>
-                <th style="width: 33%; text-align: left;">المجموع</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${payload.items
-                .map(
-                  (item) => `
-                <tr>
-                  <td>
-                    <div class="font-bold">${item.name}</div>
-                    ${item.shade && item.shade !== 'كاش' && item.shade !== 'Standard' ? `<div style="font-size: 8px;">درجة: ${item.shade}</div>` : ''}
-                  </td>
-                  <td style="text-align: center;">${item.quantity}</td>
-                  <td style="text-align: left;">${(item.totalFils / 1000).toFixed(3)}</td>
-                </tr>
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
-
-          <div class="divider"></div>
-
-          <div class="totals-row">
-            <span>المجموع الفرعي:</span>
-            <span>${(payload.subtotalFils / 1000).toFixed(3)} د.أ</span>
-          </div>
-
-          ${
-            payload.discountFils > 0
-              ? `
-            <div class="totals-row">
-              <span>الخصم:</span>
-              <span>-${(payload.discountFils / 1000).toFixed(3)} د.أ</span>
-            </div>
-          `
-              : ''
-          }
-
-          ${
-            payload.taxFils > 0
-              ? `
-            <div class="totals-row">
-              <span>ضريبة المبيعات:</span>
-              <span>${(payload.taxFils / 1000).toFixed(3)} د.أ</span>
-            </div>
-          `
-              : ''
-          }
-
-          <div class="double-divider"></div>
-
-          <div class="totals-row grand-total">
-            <span>الإجمالي المستحق:</span>
-            <span>${(payload.grossTotalFils / 1000).toFixed(3)} د.أ</span>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="totals-row" style="font-size: 9px;">
-            <span>طريقة الدفع:</span>
-            <span>${payload.paymentMethod === 'CARD' ? 'بطاقة (فيزا)' : payload.paymentMethod === 'CREDIT' ? 'بيع آجل (ذمم)' : 'نقدي (كاش)'}</span>
-          </div>
-
-          ${
-            payload.amountTenderedFils
-              ? `
-            <div class="totals-row" style="font-size: 9px;">
-              <span>المبلغ المستلم:</span>
-              <span>${(payload.amountTenderedFils / 1000).toFixed(3)} د.أ</span>
-            </div>
-            <div class="totals-row font-bold" style="font-size: 10px;">
-              <span>الباقي للعميل:</span>
-              <span>${((payload.changeDueFils || 0) / 1000).toFixed(3)} د.أ</span>
-            </div>
-          `
-              : ''
-          }
-
-          <div class="divider"></div>
-
-          <div class="text-center" style="font-size: 9px; margin-top: 4px;">
-            ${footerLines.map(line => `<div>${line}</div>`).join('')}
-            ${showBarcode ? `<div class="barcode-box">*${payload.reference}*</div>` : ''}
-          </div>
-        </body>
-        </html>
-      `;
-
-      printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHtml)}`);
-
-      printWindow.webContents.on('did-finish-load', () => {
-        printWindow.webContents.print(
-          {
-            silent: true,
-            printBackground: true,
-            deviceName: printerName || '',
-            margins: {
-              marginType: 'none'
-            }
-          },
-          (success, failureReason) => {
-            printWindow.close();
-            if (success) {
-              resolve({ success: true });
-            } else {
-              resolve({ success: false, error: failureReason });
-            }
-          }
-        );
-      });
+      }).catch((error) => { clearTimeout(timeout); finish({ success: false, error: String(error) }); });
     });
   }
 }

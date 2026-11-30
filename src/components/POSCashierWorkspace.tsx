@@ -289,6 +289,12 @@ export function POSCashierWorkspace({
     if (initialPrintingSettings) {
       return {
         receiptPaperWidth: initialPrintingSettings.receiptPaperWidth || '80mm',
+        receiptContentWidthMm: initialPrintingSettings.receiptContentWidthMm || (initialPrintingSettings.receiptPaperWidth === '58mm' ? 52 : 72),
+        receiptOffsetXmm: initialPrintingSettings.receiptOffsetXmm ?? 0,
+        receiptOffsetYmm: initialPrintingSettings.receiptOffsetYmm ?? 0,
+        receiptFontSize: initialPrintingSettings.receiptFontSize || 11,
+        receiptScale: initialPrintingSettings.receiptScale || 1,
+        printerName: initialPrintingSettings.printerName || '',
         showShopLogo: initialPrintingSettings.showShopLogo !== false,
         receiptHeader: initialPrintingSettings.receiptHeader || 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
         shopSubtitle: initialPrintingSettings.shopSubtitle || 'غزل لمستحضرات التجميل والعناية الشخصية',
@@ -305,6 +311,12 @@ export function POSCashierWorkspace({
     }
     return {
       receiptPaperWidth: '80mm',
+      receiptContentWidthMm: 72,
+      receiptOffsetXmm: 0,
+      receiptOffsetYmm: 0,
+      receiptFontSize: 11,
+      receiptScale: 1,
+      printerName: '',
       showShopLogo: true,
       receiptHeader: 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
       shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',
@@ -1049,6 +1061,7 @@ export function POSCashierWorkspace({
 
   // Thermal Printer Direct & Web Print Handler
   const handlePrintReceipt = async () => {
+    if (typeof document !== 'undefined' && document.fonts?.ready) await document.fonts.ready;
     if (typeof window !== 'undefined' && (window as any).electronAPI?.printReceipt && receiptData) {
       try {
         const payload = {
@@ -3908,7 +3921,7 @@ export function POSCashierWorkspace({
             {/* Visual 80mm/58mm Thermal Receipt Preview (Exact Receipt Output) */}
             <div
               id="thermal-receipt-printable"
-              style={{ maxWidth: printingSettings.receiptPaperWidth === '58mm' ? '260px' : '340px' }}
+              style={{ width: `min(100%, ${(printingSettings.receiptContentWidthMm || (printingSettings.receiptPaperWidth === '58mm' ? 52 : 72)) * 3.78}px)`, marginInline: 'auto' }}
               className="w-full bg-white border border-zinc-300 p-4 rounded-xl shadow-inner font-mono text-[11px] text-zinc-900 space-y-2 select-text"
             >
               {/* Receipt Header & Logo */}
@@ -6076,7 +6089,7 @@ export function POSCashierWorkspace({
               </div>
 
               <div className="p-3 bg-zinc-50 rounded-2xl border border-zinc-200 text-zinc-700 text-[11px] leading-relaxed">
-                💡 <b>توثيق الصندوق والجرد:</b> يتم خصم هذا المصروف فورياً من رصيد صندوق الكاشير وترحيله مباشرة إلى مركز التسويات المالية (<span className="font-mono text-zinc-900">/admin/settlements?q=cash-expenses</span>) وتوثيقه باسم الكاشير وتاريخ وساعة الصرف.
+                💡 <b>توثيق الصندوق والجرد:</b> يتم خصم هذا المصروف فورياً من رصيد صندوق الكاشير وترحيله إلى سجل التسويات المالية وتوثيقه باسم الكاشير وتاريخ وساعة الصرف.
               </div>
 
               <div className="pt-2 flex items-center gap-2">
@@ -6379,6 +6392,12 @@ export function POSCashierWorkspace({
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
+            width: ${printingSettings.receiptPaperWidth === '58mm' ? '58mm' : '80mm'} !important;
+            height: auto !important;
+            overflow: visible !important;
+            transform: none !important;
+            zoom: 1 !important;
+            font-size: ${printingSettings.receiptFontSize || 11}px !important;
           }
           body * {
             visibility: hidden !important;
@@ -6387,13 +6406,21 @@ export function POSCashierWorkspace({
             visibility: visible !important;
           }
           #thermal-receipt-printable {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: ${printingSettings.receiptPaperWidth === '58mm' ? '56mm' : '78mm'} !important;
-            max-width: 100% !important;
+            position: relative !important;
+            left: ${printingSettings.receiptOffsetXmm || 0}mm !important;
+            top: ${printingSettings.receiptOffsetYmm || 0}mm !important;
+            direction: rtl !important;
+            width: ${printingSettings.receiptContentWidthMm || (printingSettings.receiptPaperWidth === '58mm' ? 52 : 72)}mm !important;
+            max-width: ${printingSettings.receiptPaperWidth === '58mm' ? '58mm' : '80mm'} !important;
             margin: 0 !important;
-            padding: 2mm 3mm !important;
+            margin-inline: auto !important;
+            padding: 2mm 0 3mm !important;
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+            transform: none !important;
+            zoom: 1 !important;
+            font-size: ${(printingSettings.receiptFontSize || 11) * (printingSettings.receiptScale || 1)}px !important;
             background: #ffffff !important;
             color: #000000 !important;
             font-family: monospace, 'Courier New', Courier, monospace !important;

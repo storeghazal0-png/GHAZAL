@@ -21,6 +21,12 @@ export interface PrintReceiptPayload {
   changeDueFils?: number;
   settings?: {
     receiptPaperWidth?: '80mm' | '58mm';
+    receiptContentWidthMm?: number;
+    receiptOffsetXmm?: number;
+    receiptOffsetYmm?: number;
+    receiptFontSize?: number;
+    receiptScale?: number;
+    printerName?: string;
     showShopLogo?: boolean;
     receiptHeader?: string;
     shopSubtitle?: string;
