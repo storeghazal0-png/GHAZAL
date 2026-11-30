@@ -66,9 +66,10 @@ export function AdminSidebar({ employeeName, roleName = 'ADMIN' }: AdminSidebarP
       ]
     },
     {
-      title: 'المالية والتسويات',
+      title: 'المالية والجرد الفعلي',
       items: [
-        { href: '/admin/settlements', label: 'التسويات والجرد والفواتير المركزية', icon: ClipboardCheck },
+        { href: '/admin/inventory-counts', label: 'الجرد الفعلي للمخزون', icon: Boxes },
+        { href: '/admin/settlements', label: 'التسويات والفواتير المركزية', icon: ClipboardCheck },
         { href: '/admin/settlements?tab=reports', label: 'التقارير المالية والتحليلات', icon: BarChart3 },
       ]
     },

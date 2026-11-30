@@ -867,24 +867,9 @@ export function ProductNewForm({
                             }}
                             required
                             placeholder="5.000"
-                            className="w-full h-12 px-3.5 pe-20 bg-zinc-50/50 hover:bg-white focus:bg-white border-2 border-zinc-300 focus:border-[#E6007E] rounded-xl text-lg font-black font-mono text-zinc-900 outline-none transition-all placeholder:text-zinc-400 placeholder:font-normal"
+                            className="w-full h-12 px-4 bg-zinc-50/50 hover:bg-white focus:bg-white border-2 border-zinc-300 focus:border-[#E6007E] rounded-xl text-lg font-black font-mono text-zinc-900 outline-none transition-all placeholder:text-zinc-400 placeholder:font-normal"
                             dir="ltr"
                           />
-                          <div className="absolute inset-y-0 end-3 flex items-center gap-1.5">
-                            {v.price && (
-                              <button
-                                type="button"
-                                onClick={() => updateVariant(i, 'price', '')}
-                                title="مسح الرقم للكتابة من جديد"
-                                className="w-6 h-6 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-700 flex items-center justify-center text-xs font-black cursor-pointer transition"
-                              >
-                                ✕
-                              </button>
-                            )}
-                            <span className="text-xs font-black text-zinc-600 bg-zinc-200/80 px-2 py-1 rounded-md font-sans pointer-events-none select-none">
-                              د.أ
-                            </span>
-                          </div>
                         </div>
 
                         {/* Quick increment buttons */}
@@ -964,24 +949,9 @@ export function ProductNewForm({
                               }
                             }}
                             placeholder={v.price ? (parseFloat(v.price) * 0.55).toFixed(3) : '2.750'}
-                            className="w-full h-12 px-3.5 pe-20 bg-white border-2 border-amber-300 focus:border-amber-600 rounded-xl text-lg font-black font-mono text-amber-950 outline-none transition-all placeholder:text-amber-400/60 placeholder:font-normal"
+                            className="w-full h-12 px-4 bg-white border-2 border-amber-300 focus:border-amber-600 rounded-xl text-lg font-black font-mono text-amber-950 outline-none transition-all placeholder:text-amber-400/60 placeholder:font-normal"
                             dir="ltr"
                           />
-                          <div className="absolute inset-y-0 end-3 flex items-center gap-1.5">
-                            {v.costPrice && (
-                              <button
-                                type="button"
-                                onClick={() => updateVariant(i, 'costPrice', '')}
-                                title="مسح الرقم للكتابة من جديد"
-                                className="w-6 h-6 rounded-full bg-amber-200 hover:bg-amber-300 text-amber-900 flex items-center justify-center text-xs font-black cursor-pointer transition"
-                              >
-                                ✕
-                              </button>
-                            )}
-                            <span className="text-xs font-black text-amber-800 bg-amber-200/70 px-2 py-1 rounded-md font-sans pointer-events-none select-none">
-                              د.أ
-                            </span>
-                          </div>
                         </div>
 
                         {/* Quick Cost Helpers: Auto 55% + increments */}

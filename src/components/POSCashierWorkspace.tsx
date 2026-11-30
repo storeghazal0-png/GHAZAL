@@ -859,15 +859,28 @@ export function POSCashierWorkspace({
     ).slice(0, 10);
   }, [allAvailableProducts, posProductSearch]);
 
-  // Filter products by name, SKU, barcode, shade, or color
-  const filteredProducts = allAvailableProducts.filter(p => 
-    p.nameAr.toLowerCase().includes(search.toLowerCase()) || 
-    p.sku.toLowerCase().includes(search.toLowerCase()) ||
-    (p.nameEn && p.nameEn.toLowerCase().includes(search.toLowerCase())) ||
-    p.variants.some(v => v.barcode && v.barcode.includes(search)) ||
-    p.variants.some(v => v.shade && v.shade.toLowerCase().includes(search.toLowerCase())) ||
-    p.variants.some(v => v.colorName && v.colorName.toLowerCase().includes(search.toLowerCase()))
-  );
+  // Filter products by name, SKU, barcode, shade, or color (memoized & capped for maximum rendering speed)
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) {
+      return allAvailableProducts.slice(0, 60);
+    }
+    const results: ProductItem[] = [];
+    for (const p of allAvailableProducts) {
+      if (
+        p.nameAr.toLowerCase().includes(q) || 
+        p.sku.toLowerCase().includes(q) ||
+        (p.nameEn && p.nameEn.toLowerCase().includes(q)) ||
+        p.variants.some(v => v.barcode && v.barcode.includes(q)) ||
+        p.variants.some(v => v.shade && v.shade.toLowerCase().includes(q)) ||
+        p.variants.some(v => v.colorName && v.colorName.toLowerCase().includes(q))
+      ) {
+        results.push(p);
+        if (results.length >= 100) break; // Keep DOM agile and instantaneous
+      }
+    }
+    return results;
+  }, [allAvailableProducts, search]);
 
   const handleSelectProduct = (product: ProductItem) => {
     setSelectedProduct(product);

@@ -153,6 +153,7 @@ model Product {
   orderItems       OrderItem[]
   slides           HomepageHeroSlide[]
   stockLiters      Float               @default(1.0)
+  inventoryCountItems InventoryCountItem[]
   // Similar products (many-to-many self-relation)
   similarProducts  ProductSimilar[]    @relation("ProductSimilars")
   similarOf        ProductSimilar[]    @relation("SimilarOf")
@@ -197,6 +198,7 @@ model ProductVariant {
   usesGlobalPricing Boolean      @default(true)
   saleItems         SaleItem[]
   returnItems       ReturnItem[]
+  inventoryCountItems InventoryCountItem[]
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -730,4 +732,80 @@ model ImportJobRow {
   resultStatus    String? // "CREATED" | "UPDATED" | "SKIPPED"
   entityReference String? // Created/updated product or variant reference details
   createdAt       DateTime  @default(now())
+}
+
+// ----------------------------------------------------------------------
+// PHYSICAL INVENTORY COUNT (نظام الجرد الفعلي للمخزون)
+// Independent periodic store auditing and snapshot valuation
+// ----------------------------------------------------------------------
+
+model InventoryCount {
+  id              String                @id @default(uuid())
+  referenceNumber String                @unique // e.g. INV-2026-0001
+  title           String                // e.g. الجرد السنوي 2026
+  countDate       DateTime              @default(now())
+  type            String                @default("FULL") // "FULL" | "PARTIAL" | "CUSTOM"
+  status          String                @default("DRAFT") // "DRAFT" | "IN_REVIEW" | "APPROVED" | "ARCHIVED"
+  notes           String?
+  createdBy       String?               // Employee Name
+  createdById     String?               // Employee ID
+  approvedBy      String?               // Approving Employee Name
+  approvedById    String?               // Approving Employee ID
+  approvedAt      DateTime?
+  revisionOfId    String?
+  revisionOf      InventoryCount?       @relation("InventoryCountRevisions", fields: [revisionOfId], references: [id], onDelete: SetNull)
+  revisions       InventoryCount[]      @relation("InventoryCountRevisions")
+  items           InventoryCountItem[]
+  auditLogs       InventoryCountAudit[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([status])
+  @@index([countDate])
+  @@index([referenceNumber])
+}
+
+model InventoryCountItem {
+  id                  String          @id @default(uuid())
+  inventoryCountId    String
+  inventoryCount      InventoryCount  @relation(fields: [inventoryCountId], references: [id], onDelete: Cascade)
+  productId           String?
+  product             Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId           String?
+  variant             ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  productNameSnapshot String
+  barcodeSnapshot     String?
+  categorySnapshot    String?
+  variantSnapshot     String?
+  imageUrlSnapshot    String?
+  costPriceSnapshot   Decimal         @default(0.000) @db.Decimal(12, 3)
+  salePriceSnapshot   Decimal         @default(0.000) @db.Decimal(12, 3)
+  validQuantity       Int             @default(0)
+  expiredQuantity     Int             @default(0)
+  damagedQuantity     Int             @default(0)
+  nearExpiryQuantity  Int             @default(0)
+  expiryDate          DateTime?
+  batchDetails        String?         // JSON for multiple batch/expiry entries
+  notes               String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@unique([inventoryCountId, variantId])
+  @@index([inventoryCountId])
+  @@index([productId])
+  @@index([variantId])
+  @@index([barcodeSnapshot])
+}
+
+model InventoryCountAudit {
+  id               String         @id @default(uuid())
+  inventoryCountId String
+  inventoryCount   InventoryCount @relation(fields: [inventoryCountId], references: [id], onDelete: Cascade)
+  action           String         // "CREATED" | "ITEM_ADDED" | "ITEM_UPDATED" | "ITEM_DELETED" | "STATUS_CHANGED" | "PRICE_ADJUSTED" | "APPROVED" | "ARCHIVED" | "REVISION_CREATED"
+  performedBy      String?
+  details          String?        // JSON representation of change or summary
+  reason           String?
+  createdAt        DateTime       @default(now())
+
+  @@index([inventoryCountId])
 }

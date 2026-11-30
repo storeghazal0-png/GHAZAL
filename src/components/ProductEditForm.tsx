@@ -929,24 +929,9 @@ export function ProductEditForm({
                         }}
                         required
                         placeholder="2.500"
-                        className="w-full h-14 border-2 border-zinc-300 rounded-xl ps-4 pe-20 py-2 text-xl font-black font-mono outline-none focus:border-[#E6007E] bg-zinc-50/50 focus:bg-white text-zinc-900 transition"
+                        className="w-full h-14 border-2 border-zinc-300 rounded-xl px-4 py-2 text-xl font-black font-mono outline-none focus:border-[#E6007E] bg-zinc-50/50 focus:bg-white text-zinc-900 transition"
                         dir="ltr"
                       />
-                      <div className="absolute inset-y-0 end-3 flex items-center gap-1.5">
-                        {v.price && (
-                          <button
-                            type="button"
-                            onClick={() => updateVariant(i, 'price', '')}
-                            title="مسح الرقم للكتابة من جديد"
-                            className="w-6 h-6 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-700 flex items-center justify-center text-xs font-black cursor-pointer transition"
-                          >
-                            ✕
-                          </button>
-                        )}
-                        <span className="text-xs font-black text-zinc-600 bg-zinc-200/80 px-2 py-1 rounded-md font-sans pointer-events-none select-none">
-                          د.أ
-                        </span>
-                      </div>
                     </div>
 
                     {/* Quick increment buttons for easy typing & addition */}
@@ -1028,24 +1013,9 @@ export function ProductEditForm({
                           }
                         }}
                         placeholder="1.375"
-                        className="w-full h-14 border-2 border-amber-300 bg-white rounded-xl ps-4 pe-20 py-2 text-xl font-black font-mono outline-none focus:border-amber-500 text-amber-950 transition"
+                        className="w-full h-14 border-2 border-amber-300 bg-white rounded-xl px-4 py-2 text-xl font-black font-mono outline-none focus:border-amber-500 text-amber-950 transition"
                         dir="ltr"
                       />
-                      <div className="absolute inset-y-0 end-3 flex items-center gap-1.5">
-                        {v.costPrice && (
-                          <button
-                            type="button"
-                            onClick={() => updateVariant(i, 'costPrice', '')}
-                            title="مسح الرقم للكتابة من جديد"
-                            className="w-6 h-6 rounded-full bg-amber-200 hover:bg-amber-300 text-amber-900 flex items-center justify-center text-xs font-black cursor-pointer transition"
-                          >
-                            ✕
-                          </button>
-                        )}
-                        <span className="text-xs font-black text-amber-800 bg-amber-200/80 px-2 py-1 rounded-md font-sans pointer-events-none select-none">
-                          د.أ
-                        </span>
-                      </div>
                     </div>
 
                     {/* Quick Cost Helpers: Auto 55% + increments */}

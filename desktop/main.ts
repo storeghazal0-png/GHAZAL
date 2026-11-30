@@ -5,10 +5,18 @@ import { ThermalPrinterService } from './printer-service';
 import { DeviceConfig, PrintReceiptPayload } from './preload';
 
 // Hardware Acceleration & High-Performance Flags for Maximum Speed
-app.commandLine.appendSwitch('disable-http-cache', 'false');
 app.commandLine.appendSwitch('ignore-certificate-errors', 'true');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('enable-fast-unload');
+app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
+app.commandLine.appendSwitch('disk-cache-size', '524288000');
+app.commandLine.appendSwitch('media-cache-size', '104857600');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('renderer-process-limit', '8');
+app.commandLine.appendSwitch('high-dpi-support', '1');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'ghazal-pos-config.json');
 
@@ -79,6 +87,9 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: false,
+      spellcheck: false,
+      backgroundThrottling: false,
+      v8CacheOptions: 'bypassHeatCheck',
     },
   });
 
