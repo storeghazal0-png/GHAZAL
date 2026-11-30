@@ -108,7 +108,7 @@ function calculateItemFinancials(item: any): InventoryItemCalculation {
   };
 }
 
-export function computeSummary(items: InventoryItemCalculation[]): InventoryCountSummary {
+function computeSummary(items: InventoryItemCalculation[]): InventoryCountSummary {
   let totalQty = 0;
   let totalValid = 0;
   let totalExpired = 0;

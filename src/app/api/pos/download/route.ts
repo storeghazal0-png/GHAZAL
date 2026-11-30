@@ -38,24 +38,18 @@ export async function GET(request: NextRequest) {
 
     // 3. BAT File download
     if (fileType === 'bat') {
-      const possiblePaths = [
-        path.join(process.cwd(), 'public', 'downloads', 'تشغيل برنامج الكاشير - GHAZAL POS.bat'),
-        path.join(process.cwd(), 'public', 'downloads', 'run-pos.bat'),
-        path.join(process.cwd(), 'تشغيل برنامج الكاشير - GHAZAL POS.bat'),
-      ];
-      for (const p of possiblePaths) {
-        if (fs.existsSync(p)) {
-          const fileContent = fs.readFileSync(p, 'utf8');
-          const fileName = 'تشغيل برنامج الكاشير - GHAZAL POS.bat';
-          return new NextResponse(fileContent, {
-            status: 200,
-            headers: {
-              'Content-Type': 'text/plain; charset=utf-8',
-              'Content-Disposition': `attachment; filename="${fileName.replace(/[^\x00-\x7F]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-              'Cache-Control': 'public, max-age=3600',
-            },
-          });
-        }
+      const batPath = path.join(process.cwd(), 'public', 'downloads', 'run-pos.bat');
+      if (fs.existsSync(batPath)) {
+        const fileContent = fs.readFileSync(batPath, 'utf8');
+        const fileName = 'تشغيل برنامج الكاشير - GHAZAL POS.bat';
+        return new NextResponse(fileContent, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${fileName.replace(/[^\x00-\x7F]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+            'Cache-Control': 'public, max-age=3600',
+          },
+        });
       }
       return NextResponse.redirect(GITHUB_RAW_BAT_URL, 302);
     }
