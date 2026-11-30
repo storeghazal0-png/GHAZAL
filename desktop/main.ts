@@ -24,8 +24,14 @@ function loadConfig(): DeviceConfig {
     if (fs.existsSync(CONFIG_PATH)) {
       const data = fs.readFileSync(CONFIG_PATH, 'utf-8');
       const parsed = JSON.parse(data);
-      // Migrate older localhost default to live production url
-      if (parsed.serverUrl === 'http://localhost:3000/pos/cashier' || !parsed.serverUrl) {
+      // Migrate older domains to live production domain https://www.ghazal-mackup.com/pos/cashier
+      if (
+        !parsed.serverUrl ||
+        parsed.serverUrl.includes('localhost') ||
+        parsed.serverUrl.includes('vercel.app') ||
+        parsed.serverUrl.includes('ghazal-cosmetics') ||
+        !parsed.serverUrl.includes('ghazal-mackup.com')
+      ) {
         parsed.serverUrl = 'https://www.ghazal-mackup.com/pos/cashier';
       }
       return { ...DEFAULT_CONFIG, ...parsed };
@@ -281,7 +287,42 @@ ipcMain.handle('get-system-printers', async () => {
 
 ipcMain.handle('print-receipt', async (_event, payload: PrintReceiptPayload) => {
   const config = loadConfig();
-  return await ThermalPrinterService.printThermalReceipt(payload, config.printerName);
+  let targetPrinter = config.printerName;
+
+  // Auto-detect thermal/receipt printer automatically if not explicitly pinned
+  if (!targetPrinter && mainWindow) {
+    try {
+      const printers = await mainWindow.webContents.getPrintersAsync();
+      const thermalKeywords = [
+        'pos', 'thermal', 'receipt', '80mm', '58mm', 'xp-', 'rp-', 'zj-', 
+        'epson', 'star', 'bixolon', 'citizen', 'rongta', 'xprinter', 'printer', 
+        'طابعة', 'إيصال', 'حرارية'
+      ];
+
+      const foundThermal = printers.find(p => {
+        const n = (p.name || '').toLowerCase();
+        const d = (p.description || '').toLowerCase();
+        return thermalKeywords.some(kw => n.includes(kw) || d.includes(kw));
+      });
+
+      if (foundThermal) {
+        targetPrinter = foundThermal.name;
+        config.printerName = foundThermal.name;
+        saveConfig(config);
+        console.log(`[Auto-Detected Thermal Printer]: ${targetPrinter}`);
+      } else {
+        const defaultPrinter = printers.find(p => p.isDefault);
+        if (defaultPrinter) {
+          targetPrinter = defaultPrinter.name;
+          console.log(`[Using Windows Default Printer]: ${targetPrinter}`);
+        }
+      }
+    } catch (detectErr) {
+      console.warn('Printer auto-detection error:', detectErr);
+    }
+  }
+
+  return await ThermalPrinterService.printThermalReceipt(payload, targetPrinter);
 });
 
 ipcMain.handle('open-cash-drawer', async () => {

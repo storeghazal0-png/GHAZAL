@@ -3,7 +3,7 @@ import { PrintReceiptPayload } from './preload';
 
 export class ThermalPrinterService {
   /**
-   * Generates clean 80mm thermal receipt HTML and prints silently
+   * Generates dynamic 80mm/58mm thermal receipt HTML and prints silently
    */
   public static async printThermalReceipt(
     payload: PrintReceiptPayload,
@@ -13,13 +13,25 @@ export class ThermalPrinterService {
       // Hidden window for rendering receipt
       const printWindow = new BrowserWindow({
         show: false,
-        width: 320,
-        height: 600,
+        width: 340,
+        height: 700,
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true
         }
       });
+
+      const settings = payload.settings || {};
+      const paperWidth = settings.receiptPaperWidth === '58mm' ? '58mm' : '80mm';
+      const contentWidth = settings.receiptPaperWidth === '58mm' ? '52mm' : '72mm';
+      const showLogo = settings.showShopLogo !== false;
+      const headerTitle = settings.receiptHeader || 'محل غزل للمكياج والعناية';
+      const address = settings.shopAddress || 'عين الباشا - شارع القدس';
+      const phone = settings.shopPhone || '+962776299243';
+      const footerLines = settings.receiptFooter
+        ? settings.receiptFooter.split('\n').filter(Boolean)
+        : ['شكراً لتسوقكم من محل غزل ❤️', 'البضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة.'];
+      const showBarcode = settings.showBarcodeOnReceipt !== false;
 
       const receiptHtml = `
         <!DOCTYPE html>
@@ -29,39 +41,43 @@ export class ThermalPrinterService {
           <style>
             @page {
               margin: 0;
-              size: 80mm auto;
+              size: ${paperWidth} auto;
             }
+            * { box-sizing: border-box; }
             body {
-              font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, Arial, sans-serif;
               font-size: 11px;
               color: #000;
-              width: 72mm;
+              width: ${contentWidth};
               margin: 0 auto;
-              padding: 6px 0;
+              padding: 4px 0 16px 0;
+              line-height: 1.35;
             }
             .text-center { text-align: center; }
             .text-end { text-align: left; }
             .font-bold { font-weight: bold; }
-            .logo-text { font-size: 18px; font-weight: 900; letter-spacing: 1px; }
+            .logo-text { font-size: 18px; font-weight: 900; letter-spacing: 2px; }
             .sub-title { font-size: 10px; margin-top: 2px; }
-            .divider { border-top: 1px dashed #000; margin: 6px 0; }
-            .double-divider { border-top: 2px solid #000; margin: 6px 0; }
+            .divider { border-top: 1px dashed #000; margin: 5px 0; }
+            .double-divider { border-top: 2px solid #000; margin: 5px 0; }
             table { width: 100%; border-collapse: collapse; font-size: 10px; }
-            th { border-bottom: 1px solid #000; padding: 3px 0; text-align: right; }
-            td { padding: 3px 0; vertical-align: top; }
+            th { border-bottom: 1px solid #000; padding: 2.5px 0; text-align: right; }
+            td { padding: 2.5px 0; vertical-align: top; }
             .totals-row { display: flex; justify-content: space-between; margin-bottom: 2px; }
             .grand-total { font-size: 13px; font-weight: 900; margin: 4px 0; }
-            .barcode-box { margin-top: 8px; text-align: center; font-family: monospace; font-size: 10px; }
+            .barcode-box { margin-top: 6px; text-align: center; font-family: monospace; font-size: 10px; }
           </style>
         </head>
         <body>
           <div class="text-center">
-            <div class="logo-text">GHAZAL</div>
-            <div class="sub-title">غزل لمستحضرات التجميل والعناية</div>
-            <div style="font-size: 9px; color: #333;">الأردن - عمّان • هاتف: 0799991234</div>
+            ${showLogo ? '<div class="logo-text">GHAZAL</div>' : ''}
+            <div class="font-bold" style="font-size: 12px; margin-top: 2px;">${headerTitle}</div>
+            <div style="font-size: 9px; color: #333;">${address}</div>
+            <div style="font-size: 9px; color: #333;" dir="ltr">هاتف: ${phone}</div>
             <div class="divider"></div>
             <div class="font-bold">فاتورة مبيعات نقدية</div>
             <div style="font-size: 9px;">رقم: ${payload.invoiceNumber || payload.reference}</div>
+            <div style="font-size: 9px;">المرجع: ${payload.reference}</div>
             <div style="font-size: 9px;">التاريخ: ${payload.date}</div>
             <div style="font-size: 9px;">الكاشير: ${payload.cashierName}</div>
           </div>
@@ -71,9 +87,9 @@ export class ThermalPrinterService {
           <table>
             <thead>
               <tr>
-                <th style="width: 50%;">الصنف</th>
+                <th style="width: 52%;">الصنف</th>
                 <th style="width: 15%; text-align: center;">الكمية</th>
-                <th style="width: 35%; text-align: left;">المجموع</th>
+                <th style="width: 33%; text-align: left;">المجموع</th>
               </tr>
             </thead>
             <tbody>
@@ -83,7 +99,7 @@ export class ThermalPrinterService {
                 <tr>
                   <td>
                     <div class="font-bold">${item.name}</div>
-                    ${item.shade ? `<div style="font-size: 8px;">درجة: ${item.shade}</div>` : ''}
+                    ${item.shade && item.shade !== 'كاش' && item.shade !== 'Standard' ? `<div style="font-size: 8px;">درجة: ${item.shade}</div>` : ''}
                   </td>
                   <td style="text-align: center;">${item.quantity}</td>
                   <td style="text-align: left;">${(item.totalFils / 1000).toFixed(3)}</td>
@@ -105,7 +121,7 @@ export class ThermalPrinterService {
             payload.discountFils > 0
               ? `
             <div class="totals-row">
-              <span>الخصم المطبق:</span>
+              <span>الخصم:</span>
               <span>-${(payload.discountFils / 1000).toFixed(3)} د.أ</span>
             </div>
           `
@@ -133,8 +149,8 @@ export class ThermalPrinterService {
           <div class="divider"></div>
 
           <div class="totals-row" style="font-size: 9px;">
-            <span>طريقة السداد:</span>
-            <span>${payload.paymentMethod === 'CASH' ? 'نقداً' : payload.paymentMethod === 'CARD' ? 'بطاقة ائتمان' : 'دفع مجزأ'}</span>
+            <span>طريقة الدفع:</span>
+            <span>${payload.paymentMethod === 'CARD' ? 'بطاقة (فيزا)' : payload.paymentMethod === 'CREDIT' ? 'بيع آجل (ذمم)' : 'نقدي (كاش)'}</span>
           </div>
 
           ${
@@ -154,10 +170,9 @@ export class ThermalPrinterService {
 
           <div class="divider"></div>
 
-          <div class="text-center" style="font-size: 9px; margin-top: 6px;">
-            <div>شكراً لزيارتكم غزل • نتمنى لكم يوماً جميلاً</div>
-            <div>البضاعة المباعة تخضع لسياسة الاستبدال والاسترجاع</div>
-            <div class="barcode-box">*${payload.reference}*</div>
+          <div class="text-center" style="font-size: 9px; margin-top: 4px;">
+            ${footerLines.map(line => `<div>${line}</div>`).join('')}
+            ${showBarcode ? `<div class="barcode-box">*${payload.reference}*</div>` : ''}
           </div>
         </body>
         </html>
@@ -170,7 +185,10 @@ export class ThermalPrinterService {
           {
             silent: true,
             printBackground: true,
-            deviceName: printerName || ''
+            deviceName: printerName || '',
+            margins: {
+              marginType: 'none'
+            }
           },
           (success, failureReason) => {
             printWindow.close();

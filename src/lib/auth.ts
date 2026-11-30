@@ -152,7 +152,9 @@ export async function createSession(employeeId: string, preFetchedRole?: string)
   const token = generateSessionToken(roleName);
   const hashedToken = hashSessionToken(token);
   
-  const lifetimeMs = isCashier ? 15 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+  // Strict 12-hour expiration for Cashier sessions (12 * 60 * 60 * 1000 ms)
+  const CASHIER_SESSION_LIFETIME_MS = 12 * 60 * 60 * 1000;
+  const lifetimeMs = isCashier ? CASHIER_SESSION_LIFETIME_MS : 7 * 24 * 60 * 60 * 1000;
   const expiresAt = new Date(Date.now() + lifetimeMs);
 
   const fallbackSession = {
@@ -213,7 +215,7 @@ export async function validateSessionToken(token: string) {
       const isCashier = token.startsWith('ghazal_cashier_');
       const roleName = isCashier ? 'CASHIER' : 'ADMIN';
       const employeeId = isCashier ? KNOWN_CASHIER_UUID : KNOWN_ADMIN_UUID;
-      const lifetimeMs = isCashier ? 15 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+      const lifetimeMs = isCashier ? 12 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
       const expiresAt = new Date(Date.now() + lifetimeMs);
 
       session = {
@@ -247,11 +249,37 @@ export async function validateSessionToken(token: string) {
   const now = Date.now();
   const isCashier = session.employee.role?.name?.toUpperCase() === 'CASHIER';
 
-  // 1. Enforce absolute lifetime
-  const absoluteLifetimeMs = isCashier
-    ? 15 * 60 * 60 * 1000 // 15 hours for Cashier
-    : 12 * 60 * 60 * 1000; // 12 hours for Admin
-  if (now - session.createdAt.getTime() >= absoluteLifetimeMs) {
+  // 1. Strict 12-hour session enforcement for Cashier POS
+  // If the cashier does not open or use the page for 12 hours, require login again
+  if (isCashier) {
+    const CASHIER_IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000; // Exactly 12 hours
+    const lastActivity = session.lastActivityAt ? session.lastActivityAt.getTime() : session.createdAt.getTime();
+    if (now - lastActivity >= CASHIER_IDLE_TIMEOUT_MS || now >= session.expiresAt.getTime()) {
+      globalSessions.delete(hashedToken);
+      try {
+        await prisma.session.deleteMany({ where: { id: session.id } });
+      } catch {}
+      return null;
+    }
+
+    // Keep session alive for 12 hours from current activity
+    session.lastActivityAt = new Date();
+    session.expiresAt = new Date(now + CASHIER_IDLE_TIMEOUT_MS);
+    try {
+      await prisma.session.updateMany({
+        where: { id: session.id },
+        data: {
+          lastActivityAt: session.lastActivityAt,
+          expiresAt: session.expiresAt
+        }
+      });
+    } catch {}
+    return session;
+  }
+
+  // 2. Admin session enforcement (12-hour absolute lifetime + 60-min idle timeout)
+  const adminLifetimeMs = 12 * 60 * 60 * 1000;
+  if (now - session.createdAt.getTime() >= adminLifetimeMs) {
     globalSessions.delete(hashedToken);
     try {
       await prisma.session.deleteMany({ where: { id: session.id } });
@@ -259,19 +287,15 @@ export async function validateSessionToken(token: string) {
     return null;
   }
 
-  // 2. Enforce idle timeout (only for Admin sessions)
-  if (!isCashier) {
-    const idleTimeoutMs = 60 * 60 * 1000; // 60 minutes for admin in dev
-    if (now - session.lastActivityAt.getTime() >= idleTimeoutMs) {
-      globalSessions.delete(hashedToken);
-      try {
-        await prisma.session.deleteMany({ where: { id: session.id } });
-      } catch {}
-      return null;
-    }
+  const adminIdleTimeoutMs = 60 * 60 * 1000; // 60 minutes for admin in dev
+  if (now - session.lastActivityAt.getTime() >= adminIdleTimeoutMs) {
+    globalSessions.delete(hashedToken);
+    try {
+      await prisma.session.deleteMany({ where: { id: session.id } });
+    } catch {}
+    return null;
   }
 
-  // 3. Enforce expiration fallback
   if (now >= session.expiresAt.getTime()) {
     globalSessions.delete(hashedToken);
     try {
@@ -280,7 +304,7 @@ export async function validateSessionToken(token: string) {
     return null;
   }
 
-  // Update last activity and slide session expiration
+  // Update last activity for admin
   session.lastActivityAt = new Date();
   if (isCashier) {
     try {
@@ -321,12 +345,17 @@ export async function invalidateSession(token: string) {
 export async function setSessionCookie(token: string, expiresAt: Date, role?: string) {
   const cookieStore = await cookies();
   const normalizedRole = role?.toUpperCase() || (token.startsWith('ghazal_cashier_') ? 'CASHIER' : 'ADMIN');
+  const isCashier = normalizedRole === 'CASHIER';
   
+  // Cashier session: strictly 12 hours (43,200 seconds); Admin session: 7 days
+  const maxAge = isCashier ? 12 * 60 * 60 : 7 * 24 * 60 * 60;
+
   const cookieOptions = {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax' as const,
     expires: expiresAt,
+    maxAge,
     path: '/',
   };
 
@@ -361,15 +390,6 @@ export async function getCurrentSession() {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value || cookieStore.get('dahab_session')?.value;
     if (!token) {
-      const isPairedTerminal = cookieStore.get('ghazal_pos_paired_device')?.value;
-      if (isPairedTerminal && (await isAuthorizedTerminalKey(isPairedTerminal))) {
-        const cashierId = await getValidEmployeeId('CASHIER');
-        const sessionData = await createSession(cashierId, 'CASHIER');
-        try {
-          await setSessionCookie(sessionData.token, sessionData.expiresAt, 'CASHIER');
-        } catch {}
-        return await validateSessionToken(sessionData.token);
-      }
       return null;
     }
 
@@ -391,12 +411,5 @@ export async function getOrCreateResilientCashierSession() {
       }
     }
   } catch {}
-
-  // Auto-provision resilient cashier session for POS terminal
-  const cashierId = await getValidEmployeeId('CASHIER');
-  const sessionData = await createSession(cashierId, 'CASHIER');
-  try {
-    await setSessionCookie(sessionData.token, sessionData.expiresAt, 'CASHIER');
-  } catch {}
-  return await validateSessionToken(sessionData.token);
+  return null;
 }

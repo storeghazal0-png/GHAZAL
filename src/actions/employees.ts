@@ -133,14 +133,9 @@ export async function switchCashierEmployee(employeeId: string, pinOrPassword?: 
     const sessionData = await createSession(emp.id, roleName);
     await setSessionCookie(sessionData.token, sessionData.expiresAt, roleName);
 
-    // Set permanent terminal pairing cookie
+    // Clear legacy permanent pairing cookie to strictly enforce session expiry
     const cookieStore = await cookies();
-    cookieStore.set('ghazal_pos_paired_device', 'GHAZAL-POS-01', {
-      maxAge: 10 * 365 * 24 * 60 * 60, // 10 years permanent
-      path: '/',
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production'
-    });
+    cookieStore.delete('ghazal_pos_paired_device');
 
     revalidatePath('/pos/cashier');
     return {

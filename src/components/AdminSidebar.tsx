@@ -113,10 +113,22 @@ export function AdminSidebar({ employeeName, roleName = 'ADMIN' }: AdminSidebarP
           </div>
         </div>
 
-        {/* Left side: Live indicator */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-black">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span>متصل</span>
+        {/* Left side: Live indicator & Direct Logout */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-black">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>متصل</span>
+          </div>
+          <form action={logout}>
+            <button
+              type="submit"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 hover:text-white text-[11px] font-bold transition shadow-xs cursor-pointer active:scale-95"
+              title="تسجيل الخروج من لوحة الإدارة"
+            >
+              <LogOut className="w-3.5 h-3.5 text-rose-400" />
+              <span>خروج</span>
+            </button>
+          </form>
         </div>
       </div>
 
@@ -225,10 +237,10 @@ export function AdminSidebar({ employeeName, roleName = 'ADMIN' }: AdminSidebarP
         </nav>
 
         {/* Employee Info & Logout Card */}
-        <div className={`p-3 border-t border-zinc-800/80 bg-zinc-950/80 ${isCollapsed ? 'md:flex md:flex-col md:items-center md:gap-2' : ''}`}>
+        <div className={`p-3 border-t border-zinc-800/80 bg-zinc-950/80 ${isCollapsed ? 'md:flex md:flex-col md:items-center md:gap-2' : 'space-y-2'}`}>
           {!isCollapsed ? (
-            <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-zinc-900/60 border border-zinc-800">
-              <div className="flex items-center gap-2 truncate">
+            <>
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-zinc-900/60 border border-zinc-800">
                 <div className="w-8 h-8 rounded-lg bg-pink-500/10 border border-pink-500/20 flex items-center justify-center text-[#E6007E] font-black text-xs shrink-0">
                   {employeeName.charAt(0)}
                 </div>
@@ -237,22 +249,23 @@ export function AdminSidebar({ employeeName, roleName = 'ADMIN' }: AdminSidebarP
                   <span className="text-[10px] font-bold text-pink-400/90">{roleName}</span>
                 </div>
               </div>
-              <form action={logout}>
+              <form action={logout} className="w-full">
                 <button
                   type="submit"
-                  className="p-2 rounded-lg text-rose-400 hover:text-rose-200 hover:bg-rose-500/10 transition cursor-pointer"
-                  title="تسجيل الخروج من النظام"
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 hover:text-white transition-all cursor-pointer font-bold text-xs shadow-xs active:scale-98"
+                  title="تسجيل الخروج من لوحة الإدارة"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-3.5 h-3.5 text-rose-400" />
+                  <span>تسجيل الخروج</span>
                 </button>
               </form>
-            </div>
+            </>
           ) : (
             <form action={logout}>
               <button
                 type="submit"
-                className="p-2 rounded-lg text-rose-400 hover:text-rose-200 hover:bg-rose-500/10 transition cursor-pointer"
-                title="تسجيل الخروج من النظام"
+                className="p-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 hover:text-white transition cursor-pointer flex items-center justify-center shadow-xs"
+                title="تسجيل الخروج من لوحة الإدارة"
               >
                 <LogOut className="w-4 h-4" />
               </button>

@@ -226,3 +226,55 @@ export function DeodorantsIcon({ className = "w-8 h-8" }: { className?: string }
     </svg>
   );
 }
+
+export function BodyCareIcon({ className = "w-8 h-8" }: { className?: string }) {
+  return (
+    <svg 
+      viewBox="0 0 24 24" 
+      fill="none" 
+      xmlns="http://www.w3.org/2000/svg" 
+      className={className}
+      stroke="currentColor" 
+      strokeWidth={1.75} 
+      strokeLinecap="round" 
+      strokeLinejoin="round"
+    >
+      {/* Pump Head */}
+      <path d="M12 3h4a1 1 0 0 1 1 1v1h-5" stroke="#E6007E" strokeWidth={1.75} />
+      <path d="M14 5v2" stroke="#E6007E" strokeWidth={1.75} />
+      <rect x="11.5" y="7" width="5" height="2" rx="0.5" fill="#FADAE6" stroke="#E6007E" />
+      {/* Bottle Body */}
+      <rect x="9" y="9" width="10" height="12" rx="2.5" fill="#FFF0F5" stroke="#E6007E" />
+      {/* Lotion Drop & Wave */}
+      <path d="M14 13c1 0 1.5.8 1.5 1.5s-.5 1.5-1.5 1.5-1.5-.8-1.5-1.5.5-1.5 1.5-1.5z" fill="#E6007E" />
+      <path d="M11 18c1.5.8 4.5.8 6 0" stroke="#E6007E" strokeWidth={1.5} />
+      {/* Sparkles */}
+      <path d="M5 8l1-1m-1 5l1 1M4 10h2" stroke="#E6007E" strokeWidth={1.5} />
+    </svg>
+  );
+}
+
+export function SunscreenIcon({ className = "w-8 h-8" }: { className?: string }) {
+  return (
+    <svg 
+      viewBox="0 0 24 24" 
+      fill="none" 
+      xmlns="http://www.w3.org/2000/svg" 
+      className={className}
+      stroke="currentColor" 
+      strokeWidth={1.75} 
+      strokeLinecap="round" 
+      strokeLinejoin="round"
+    >
+      {/* Sun Circle & Rays */}
+      <circle cx="12" cy="7" r="3" fill="#FADAE6" stroke="#E6007E" />
+      <path d="M12 2v1.5M12 10.5V12M7 7H5.5M18.5 7H17M8.5 3.5l1 1M14.5 9.5l1 1M15.5 3.5l-1 1M9.5 9.5l-1 1" stroke="#E6007E" strokeWidth={1.5} />
+      {/* Sunscreen Lotion Tube */}
+      <path d="M8 15l1.5-2h5l1.5 2v5.5a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 8 20.5V15z" fill="#FFF0F5" stroke="#E6007E" />
+      <rect x="9.5" y="22" width="5" height="1.5" rx="0.5" fill="#E6007E" />
+      {/* SPF Plus */}
+      <path d="M12 16.5v3M10.5 18h3" stroke="#E6007E" strokeWidth={1.5} />
+    </svg>
+  );
+}
+

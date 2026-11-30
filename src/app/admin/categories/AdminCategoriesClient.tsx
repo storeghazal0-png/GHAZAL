@@ -52,6 +52,7 @@ export function AdminCategoriesClient({ initialCategories, allProducts }: AdminC
   const [formName, setFormName] = useState('');
   const [formImage, setFormImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [removeImage, setRemoveImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Overview metrics across all categories
@@ -213,6 +214,7 @@ export function AdminCategoriesClient({ initialCategories, allProducts }: AdminC
     setSelectedParentId(presetParentId);
     setFormImage(null);
     setImagePreview(null);
+    setRemoveImage(false);
     setIsModalOpen(true);
   };
 
@@ -221,7 +223,8 @@ export function AdminCategoriesClient({ initialCategories, allProducts }: AdminC
     setFormName(cat.name);
     setSelectedParentId(cat.parentId || 'root');
     setFormImage(null);
-    setImagePreview(cat.imagePath || null);
+    setImagePreview(cat.imagePath && cat.imagePath !== '/logo.png' ? cat.imagePath : null);
+    setRemoveImage(false);
     setIsModalOpen(true);
   };
 
@@ -230,6 +233,7 @@ export function AdminCategoriesClient({ initialCategories, allProducts }: AdminC
     if (file) {
       setFormImage(file);
       setImagePreview(URL.createObjectURL(file));
+      setRemoveImage(false);
     }
   };
 
@@ -244,7 +248,9 @@ export function AdminCategoriesClient({ initialCategories, allProducts }: AdminC
     formData.append('name', formName.trim());
     formData.append('parentId', selectedParentId);
     formData.append('channel', 'SHARED');
-    if (formImage) {
+    if (removeImage) {
+      formData.append('removeImage', 'true');
+    } else if (formImage) {
       formData.append('image', formImage);
     }
 
@@ -928,14 +934,32 @@ export function AdminCategoriesClient({ initialCategories, allProducts }: AdminC
                       onChange={handleImageFileChange}
                       className="hidden" 
                     />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex items-center gap-1.5 bg-white hover:bg-zinc-100 text-zinc-800 border border-zinc-300 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs transition"
-                    >
-                      <Upload className="w-3.5 h-3.5 text-[#E6007E]" />
-                      <span>{imagePreview ? 'تغيير الصورة المحددة' : 'رفع صورة من جهازك'}</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex items-center gap-1.5 bg-white hover:bg-zinc-100 text-zinc-800 border border-zinc-300 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs transition"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-[#E6007E]" />
+                        <span>{imagePreview ? 'تغيير الصورة المحددة' : 'رفع صورة من جهازك'}</span>
+                      </button>
+
+                      {imagePreview && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormImage(null);
+                            setImagePreview(null);
+                            setRemoveImage(true);
+                            if (fileInputRef.current) fileInputRef.current.value = '';
+                          }}
+                          className="flex items-center gap-1 text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-1.5 rounded-xl text-xs font-bold transition"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>إزالة الصورة</span>
+                        </button>
+                      )}
+                    </div>
                     <p className="text-[10px] text-zinc-500 leading-relaxed">
                       الصيغ المدعومة: PNG, JPG, WEBP. يُفضل صورة مربعة واضحة لتمثيل القسم في المتجر.
                     </p>

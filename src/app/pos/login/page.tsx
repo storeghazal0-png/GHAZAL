@@ -4,12 +4,13 @@ import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { login } from '@/actions/auth';
 import { getPOSActiveEmployees, switchCashierEmployee } from '@/actions/employees';
-import { Users, Lock, Check, AlertCircle, RefreshCw, KeyRound, Mail } from 'lucide-react';
+import { Users, Lock, Check, AlertCircle, RefreshCw, KeyRound, Mail, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 
 export default function POSLoginPage() {
   const router = useRouter();
   const [state, formAction, isPending] = useActionState(login, null);
   const [showPassword, setShowPassword] = useState(false);
+  const [showPin, setShowPin] = useState(false);
   const [loginMode, setLoginMode] = useState<'quick_pin' | 'email'>('quick_pin');
 
   // Quick PIN Cashier State
@@ -19,17 +20,8 @@ export default function POSLoginPage() {
   const [pinLoading, setPinLoading] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
 
-  // Check if terminal is already permanently paired
   useEffect(() => {
-    try {
-      const isPaired = localStorage.getItem('ghazal_pos_paired_device') === 'true';
-      if (isPaired) {
-        // Automatically forward to cashier workspace
-        router.replace('/pos/cashier');
-      }
-    } catch {}
-
-    // Load active cashiers list for the dropdown
+    // Load active cashiers/employees list for selection
     getPOSActiveEmployees()
       .then((list) => {
         setEmployees(list || []);
@@ -38,12 +30,17 @@ export default function POSLoginPage() {
         }
       })
       .catch(() => {});
-  }, [router]);
+  }, []);
 
   const handleQuickPinSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!selectedEmpId) {
-      setPinError('يرجى اختيار الموظف من القائمة');
+      setPinError('يرجى اختيار الكاشير من القائمة');
+      return;
+    }
+
+    if (!pinCode) {
+      setPinError('يرجى إدخال رمز الـ PIN أو كلمة المرور');
       return;
     }
 
@@ -54,7 +51,6 @@ export default function POSLoginPage() {
       const res = await switchCashierEmployee(selectedEmpId, pinCode);
       if (res.success && res.employee) {
         try {
-          localStorage.setItem('ghazal_pos_paired_device', 'true');
           localStorage.setItem('ghazal_current_cashier_name', res.employee.name);
         } catch {}
         router.push('/pos/cashier');
@@ -152,16 +148,26 @@ export default function POSLoginPage() {
                 </span>
                 <span className="text-[10px] text-zinc-400">الافتراضي: 1234</span>
               </label>
-              <input
-                type="password"
-                value={pinCode}
-                onChange={(e) => setPinCode(e.target.value)}
-                placeholder="••••"
-                maxLength={12}
-                autoFocus
-                className="w-full p-3 bg-zinc-800 border-2 border-zinc-700 focus:border-[#E6007E] rounded-2xl text-center text-xl tracking-widest font-black text-white focus:outline-hidden transition"
-                dir="ltr"
-              />
+              <div className="relative">
+                <input
+                  type={showPin ? "text" : "password"}
+                  value={pinCode}
+                  onChange={(e) => setPinCode(e.target.value)}
+                  placeholder="••••"
+                  maxLength={16}
+                  autoFocus
+                  className="w-full p-3 bg-zinc-800 border-2 border-zinc-700 focus:border-[#E6007E] rounded-2xl text-center text-xl tracking-widest font-black text-white focus:outline-hidden transition px-12"
+                  dir="ltr"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin(!showPin)}
+                  className="absolute inset-y-0 left-3 flex items-center text-zinc-400 hover:text-white transition"
+                  title={showPin ? "إخفاء الرمز" : "إظهار الرمز"}
+                >
+                  {showPin ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                </button>
+              </div>
             </div>
 
             {/* On-Screen Touch Keypad */}
@@ -204,14 +210,14 @@ export default function POSLoginPage() {
             <button
               type="submit"
               disabled={pinLoading}
-              className="w-full py-3.5 px-4 bg-[#E6007E] hover:bg-[#c4006b] disabled:opacity-50 text-white rounded-2xl font-black text-sm shadow-lg transition active:scale-95 flex items-center justify-center gap-2"
+              className="w-full py-3.5 px-4 bg-[#E6007E] hover:bg-[#c4006b] disabled:opacity-50 text-white rounded-2xl font-black text-sm shadow-lg transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
             >
               {pinLoading ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />
               ) : (
                 <Check className="w-4 h-4" />
               )}
-              <span>دخول الكاشير وربط الجهاز دائمياً</span>
+              <span>تسجيل الدخول لشاشة الكاشير</span>
             </button>
           </form>
         )}
@@ -245,19 +251,16 @@ export default function POSLoginPage() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   required
-                  className="w-full px-3.5 py-2.5 bg-zinc-800 border border-zinc-700 rounded-2xl text-white focus:outline-hidden focus:border-[#E6007E] text-sm pr-10"
+                  className="w-full px-3.5 py-2.5 bg-zinc-800 border border-zinc-700 rounded-2xl text-white focus:outline-hidden focus:border-[#E6007E] text-sm pl-10 pr-3.5"
                   dir="ltr"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-zinc-400 hover:text-white"
+                  className="absolute inset-y-0 left-0 pl-3 flex items-center text-zinc-400 hover:text-white transition"
+                  title={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
                 >
-                  {showPassword ? (
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
-                  ) : (
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-                  )}
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
@@ -272,7 +275,7 @@ export default function POSLoginPage() {
               <button
                 type="submit"
                 disabled={isPending}
-                className="w-full py-3 px-4 rounded-2xl text-white bg-[#E6007E] hover:bg-[#c4006b] font-bold text-sm shadow-md transition disabled:opacity-50"
+                className="w-full py-3.5 px-4 rounded-2xl text-white bg-[#E6007E] hover:bg-[#c4006b] font-bold text-sm shadow-md transition disabled:opacity-50 cursor-pointer"
               >
                 {isPending ? 'جاري التحقق...' : 'تسجيل الدخول'}
               </button>
@@ -281,8 +284,9 @@ export default function POSLoginPage() {
         )}
 
         <div className="mt-6 pt-4 border-t border-zinc-800 text-center">
-          <p className="text-[11px] text-zinc-500">
-            🔒 عند تسجيل الدخول، يتم تثبيت ربط هذا الجهاز كمحطة كاشير دائمة لفرعك دون الحاجة لتسجيل الخروج المتكرر.
+          <p className="text-[11px] text-zinc-400 flex items-center justify-center gap-1.5 font-medium leading-relaxed">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>جلسة الكاشير مؤمنة لمدة 12 ساعة متواصلة. عند عدم فتح الصفحة لـ 12 ساعة، يُطلب تسجيل الدخول مجدداً لحماية البيانات.</span>
           </p>
         </div>
       </div>

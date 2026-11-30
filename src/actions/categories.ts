@@ -25,14 +25,16 @@ export interface SyncedCategory {
 }
 
 const DEFAULT_STORE_CATEGORIES: SyncedCategory[] = [
-  { id: 'cat-makeup', name: 'المكياج ومستحضرات التجميل', slug: 'makeup', imagePath: '/logo.png', sortOrder: 1, channel: 'SHARED' },
-  { id: 'cat-skincare', name: 'العناية بالبشرة', slug: 'skincare', imagePath: '/logo.png', sortOrder: 2, channel: 'SHARED' },
-  { id: 'cat-face-care', name: 'العناية بالوجه', slug: 'face-care', imagePath: '/logo.png', sortOrder: 3, channel: 'SHARED' },
-  { id: 'cat-deodorants', name: 'مزيلات عرق', slug: 'deodorants', imagePath: '/logo.png', sortOrder: 4, channel: 'SHARED' },
-  { id: 'cat-haircare', name: 'العناية بالشعر', slug: 'haircare', imagePath: '/logo.png', sortOrder: 5, channel: 'SHARED' },
-  { id: 'cat-fragrances', name: 'العطور الفاخرة', slug: 'fragrances', imagePath: '/logo.png', sortOrder: 6, channel: 'SHARED' },
-  { id: 'cat-beauty-tools', name: 'أدوات التجميل والفرش', slug: 'beauty-tools', imagePath: '/logo.png', sortOrder: 7, channel: 'SHARED' },
-  { id: 'cat-accessories', name: 'الإكسسوارات والهدايا', slug: 'accessories', imagePath: '/logo.png', sortOrder: 8, channel: 'SHARED' },
+  { id: 'cat-fragrances', name: 'العطور', slug: 'fragrances', imagePath: '/logo.png', sortOrder: 1, channel: 'SHARED', isActive: true },
+  { id: 'cat-haircare', name: 'العناية بالشعر', slug: 'haircare', imagePath: '/logo.png', sortOrder: 2, channel: 'SHARED', isActive: true },
+  { id: 'cat-skincare', name: 'العناية بالبشرة', slug: 'skincare', imagePath: '/logo.png', sortOrder: 3, channel: 'SHARED', isActive: true },
+  { id: 'cat-deodorants', name: 'مزيلات عرق', slug: 'deodorants', imagePath: '/logo.png', sortOrder: 4, channel: 'SHARED', isActive: true },
+  { id: 'cat-makeup', name: 'المكياج', slug: 'makeup', imagePath: '/logo.png', sortOrder: 5, channel: 'SHARED', isActive: true },
+  { id: 'cat-accessories', name: 'الإكسسوارات', slug: 'accessories', imagePath: '/logo.png', sortOrder: 6, channel: 'SHARED', isActive: true },
+  { id: 'cat-beauty-tools', name: 'أدوات التجميل', slug: 'beauty-tools', imagePath: '/logo.png', sortOrder: 7, channel: 'SHARED', isActive: true },
+  { id: 'cat-bodycare', name: 'العناية بالجسم', slug: 'bodycare', imagePath: '/logo.png', sortOrder: 8, channel: 'SHARED', isActive: true },
+  { id: 'cat-sunscreens', name: 'واقيات شمس', slug: 'sunscreens', imagePath: '/logo.png', sortOrder: 9, channel: 'SHARED', isActive: true },
+  { id: 'cat-offers-gifts', name: 'هدايا وعروض', slug: 'offers-gifts', imagePath: '/logo.png', sortOrder: 10, channel: 'SHARED', isActive: true },
 ];
 
 // In-memory runtime categories store (ensures offline and fallback resilience)
@@ -100,10 +102,18 @@ export async function getSynchronizedCategories(): Promise<SyncedCategory[]> {
       else countsByCatAndChannel[row.categoryId].pos += count;
     }
 
-    // Auto-seed required categories if missing: "العناية بالوجه" and "مزيلات عرق"
+    // Auto-seed required categories if missing
     const requiredCats = [
-      { name: 'العناية بالوجه', slug: 'face-care', sortOrder: 3 },
-      { name: 'مزيلات عرق', slug: 'deodorants', sortOrder: 4 }
+      { name: 'العطور', slug: 'fragrances', sortOrder: 1 },
+      { name: 'العناية بالشعر', slug: 'haircare', sortOrder: 2 },
+      { name: 'العناية بالبشرة', slug: 'skincare', sortOrder: 3 },
+      { name: 'مزيلات عرق', slug: 'deodorants', sortOrder: 4 },
+      { name: 'المكياج', slug: 'makeup', sortOrder: 5 },
+      { name: 'الإكسسوارات', slug: 'accessories', sortOrder: 6 },
+      { name: 'أدوات التجميل', slug: 'beauty-tools', sortOrder: 7 },
+      { name: 'العناية بالجسم', slug: 'bodycare', sortOrder: 8 },
+      { name: 'واقيات شمس', slug: 'sunscreens', sortOrder: 9 },
+      { name: 'هدايا وعروض', slug: 'offers-gifts', sortOrder: 10 },
     ];
 
     for (const req of requiredCats) {
@@ -193,8 +203,12 @@ function revalidateCategoryPaths() {
     revalidatePath('/admin/products/new');
     revalidatePath('/ar');
     revalidatePath('/ar/shop');
+    revalidatePath('/en');
+    revalidatePath('/en/shop');
     revalidatePath('/[locale]', 'layout');
     revalidatePath('/[locale]/shop', 'page');
+    revalidatePath('/', 'layout');
+    revalidatePath('/shop', 'page');
     revalidatePath('/pos/cashier');
   } catch {}
 }
@@ -204,7 +218,7 @@ async function saveUploadedImage(imageFile: File): Promise<string> {
   formData.append('file', imageFile);
   const result = await uploadMedia(formData);
   if (!result.success || !result.url) {
-    return '/logo.png';
+    throw new Error(result.error || 'فشل رفع صورة القسم إلى خادم التخزين');
   }
   return result.url;
 }
@@ -386,9 +400,14 @@ export async function updateCategory(id: string, formData: FormData) {
       data.parentId = null;
     }
 
-    const imageFile = formData.get('image') as File;
-    if (imageFile && imageFile.size > 0) {
-      data.imagePath = await saveUploadedImage(imageFile);
+    const removeImage = formData.get('removeImage') === 'true';
+    if (removeImage) {
+      data.imagePath = null;
+    } else {
+      const imageFile = formData.get('image') as File;
+      if (imageFile && imageFile.size > 0) {
+        data.imagePath = await saveUploadedImage(imageFile);
+      }
     }
 
     data.channel = 'SHARED';

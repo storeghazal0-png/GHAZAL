@@ -474,24 +474,32 @@ export interface PrintingSettingsRecord {
   receiptPaperWidth: '80mm' | '58mm';
   showShopLogo: boolean;
   receiptHeader: string;
+  shopSubtitle?: string;
+  shopAddress?: string;
+  shopPhone?: string;
   receiptFooter: string;
   showBarcodeOnReceipt: boolean;
   labelPaperSize: '50x30mm' | '40x25mm' | '60x40mm';
   labelShowPrice: boolean;
   labelShowShade: boolean;
   labelShowBrand: boolean;
+  autoPrintReceipt?: boolean;
 }
 
 const defaultPrintingSettings: PrintingSettingsRecord = {
   receiptPaperWidth: '80mm',
   showShopLogo: true,
-  receiptHeader: 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
+  receiptHeader: 'محل غزل للمكياج والعناية',
+  shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',
+  shopAddress: 'عين الباشا - شارع القدس',
+  shopPhone: '+962776299243',
   receiptFooter: 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.',
   showBarcodeOnReceipt: true,
   labelPaperSize: '50x30mm',
   labelShowPrice: true,
   labelShowShade: true,
-  labelShowBrand: true
+  labelShowBrand: true,
+  autoPrintReceipt: true
 };
 
 export async function getPrintingSettings(): Promise<PrintingSettingsRecord> {

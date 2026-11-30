@@ -50,7 +50,7 @@ export function ProductShowcase({
   // Check what attributes exist across variants (allowing independent selection of scent, shade, and size)
   const distinctShades = new Set(variants.map(v => v.shade).filter(Boolean));
   const distinctScents = new Set(variants.map(v => v.scent || v.colorName).filter(Boolean));
-  const distinctSizes = new Set(variants.map(v => v.size).filter(s => s && s !== 'Standard' && s !== 'افتراضي' && s !== 'قياسي'));
+  const distinctSizes = new Set(variants.map(v => v.size).filter(s => s && !['standard', 'standerd', 'افتراضي', 'قياسي', 'default'].includes(s.trim().toLowerCase())));
   const declaredVariantType = product?.variantType;
 
   const hasShades = distinctShades.size > 0 || variants.some(v => Boolean(v.colorHex));
@@ -84,8 +84,8 @@ export function ProductShowcase({
         selectedVariant.scent ? `${isAr ? 'رائحة' : 'Scent'} ${selectedVariant.scent}` : null,
         selectedVariant.shade ? `${isAr ? 'درجة' : 'Shade'} ${selectedVariant.shade}` : null,
         selectedVariant.colorName || null,
-        selectedVariant.size && selectedVariant.size !== 'Standard' && selectedVariant.size !== 'افتراضي' && selectedVariant.size !== 'قياسي' ? selectedVariant.size : null,
-      ].filter(Boolean).join(' - ') || (isAr ? 'القياسي' : 'Standard');
+        selectedVariant.size && !['standard', 'standerd', 'افتراضي', 'قياسي', 'default'].includes(selectedVariant.size.trim().toLowerCase()) ? selectedVariant.size : null,
+      ].filter(Boolean).join(' - ') || (isAr ? 'الافتراضي' : 'Default');
 
       if (existingItem) {
         existingItem.quantity += quantity;
@@ -174,9 +174,13 @@ export function ProductShowcase({
             loading="eager"
           />
 
-          {/* Active Variant Hint Badge on Image */}
-          {selectedVariant && (selectedVariant.shade || selectedVariant.scent || selectedVariant.size) && (
-            <div className="absolute bottom-2 start-2 end-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-bold py-0.5 px-2 rounded-md text-center truncate">
+          {/* Active Variant Hint Badge on Image (Hide if default / standard / standerd) */}
+          {selectedVariant && (
+            selectedVariant.shade || 
+            selectedVariant.scent || 
+            (selectedVariant.size && !['standard', 'standerd', 'قياسي', 'افتراضي', 'default'].includes(selectedVariant.size.trim().toLowerCase()))
+          ) && (
+            <div className="absolute bottom-2 start-2 end-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-bold py-0.5 px-2 rounded-md text-center truncate pointer-events-none">
               {selectedVariant.shade || selectedVariant.scent || selectedVariant.size}
             </div>
           )}
@@ -298,7 +302,7 @@ export function ProductShowcase({
                   <span className="font-bold text-zinc-800">
                     {isAr ? 'الحجم / السعة:' : 'Size / Volume:'}
                   </span>
-                  {selectedVariant?.size && (
+                  {selectedVariant?.size && !['standard', 'standerd', 'قياسي', 'افتراضي', 'default'].includes(selectedVariant.size.trim().toLowerCase()) && (
                     <span className="text-[#E6007E] font-black text-xs">{selectedVariant.size}</span>
                   )}
                 </div>

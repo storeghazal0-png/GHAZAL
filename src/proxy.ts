@@ -14,7 +14,7 @@ export default async function proxy(request: NextRequest) {
     const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value || request.cookies.get('dahab_session')?.value;
     const roleCookie = request.cookies.get('ghazal_role')?.value || request.cookies.get('dahab_role')?.value;
 
-    const isAdminRoute = pathname.startsWith('/admin') && !pathname.startsWith('/admin/login');
+    const isAdminRoute = pathname.startsWith('/admin') && !pathname.startsWith('/admin/login') && !pathname.startsWith('/admin/forgot-password');
     const isPosRoute = pathname.startsWith('/pos') && !pathname.startsWith('/pos/login') && !pathname.startsWith('/pos/download');
 
     let finalResponse = supabaseResponse || NextResponse.next({ request });
@@ -47,10 +47,13 @@ export default async function proxy(request: NextRequest) {
       return redirectWithCookies(new URL('/admin/login', request.url));
     }
 
-    const isPairedTerminal = request.cookies.get('ghazal_pos_paired_device')?.value;
-    const isCashierWorkspace = pathname === '/pos' || pathname === '/pos/cashier' || pathname.startsWith('/pos/cashier/');
-    if (isPosRoute && !isCashierWorkspace && !sessionToken && !isPairedTerminal) {
-      return redirectWithCookies(new URL('/pos/login', request.url));
+    // 3. POS Cashier Security & Authentication Enforcement (Protected Cashier Screen)
+    if (isPosRoute && !sessionToken) {
+      const loginUrl = new URL('/pos/login', request.url);
+      if (pathname !== '/pos' && pathname !== '/pos/cashier') {
+        loginUrl.searchParams.set('redirect', pathname);
+      }
+      return redirectWithCookies(loginUrl);
     }
 
     // Locale handling logic

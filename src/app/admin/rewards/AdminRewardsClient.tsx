@@ -524,9 +524,8 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
 
   const handleBarcodeScanned = (scannedBarcode: string) => {
     const code = scannedBarcode.trim().toLowerCase();
-    // Find matching online product
+    // Find matching product across all available catalog products
     const matched = availableProducts.find(p => {
-      if (p.channel === 'POS') return false;
       if (p.sku && p.sku.toLowerCase() === code) return true;
       if (p.barcode && p.barcode.toLowerCase() === code) return true;
       if (p.barcodes && p.barcodes.some(b => b.toLowerCase() === code)) return true;
@@ -534,12 +533,42 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     });
 
     if (matched) {
-      handleToggleGiftProductId(matched.id);
+      if (formGiftMode === 'FIXED_PRODUCT') {
+        setFormGiftProductIds([matched.id]);
+      } else {
+        setFormGiftProductIds(prev => prev.includes(matched.id) ? prev : [...prev, matched.id]);
+      }
       setGiftPickerSearch(matched.nameAr);
+      setGiftSelectedCatId('ALL');
+      setGiftSelectedSubCatId('ALL');
+      setErrors(prev => ({ ...prev, giftProducts: '' }));
     } else {
       setGiftPickerSearch(scannedBarcode.trim());
     }
     setIsCameraScannerOpen(false);
+  };
+
+  const handleGiftBarcodeLookup = (searchTerm: string) => {
+    const code = searchTerm.trim().toLowerCase();
+    if (!code) return;
+    const matched = availableProducts.find(p => {
+      if (p.sku && p.sku.toLowerCase() === code) return true;
+      if (p.barcode && p.barcode.toLowerCase() === code) return true;
+      if (p.barcodes && p.barcodes.some(b => b.toLowerCase() === code)) return true;
+      return false;
+    });
+
+    if (matched) {
+      if (formGiftMode === 'FIXED_PRODUCT') {
+        setFormGiftProductIds([matched.id]);
+      } else {
+        setFormGiftProductIds(prev => prev.includes(matched.id) ? prev : [...prev, matched.id]);
+      }
+      setGiftPickerSearch(matched.nameAr);
+      setGiftSelectedCatId('ALL');
+      setGiftSelectedSubCatId('ALL');
+      setErrors(prev => ({ ...prev, giftProducts: '' }));
+    }
   };
 
   // Filtered Products for Product-Specific Discounts (searches across available products according to rule channel)
@@ -1378,9 +1407,6 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                           />
                         </div>
                       )}
-                      <div className="text-[10px] text-zinc-400 font-medium">
-                        الحد لكل عميلة: {rule.perCustomerLimit || 1} مرة واحدة
-                      </div>
                     </div>
 
                     {/* Inactive Reason Prompt */}
@@ -1745,8 +1771,18 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                         <input
                           type="text"
                           value={giftPickerSearch}
-                          onChange={(e) => setGiftPickerSearch(e.target.value)}
-                          placeholder="ابحثي بالاسم، الكود SKU، أو امسحي الباركود..."
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setGiftPickerSearch(val);
+                            handleGiftBarcodeLookup(val);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleGiftBarcodeLookup(giftPickerSearch);
+                            }
+                          }}
+                          placeholder="ابحثي بالاسم، الكود SKU، أو امسحي الباركود فوراً..."
                           className="w-full border border-pink-200 rounded-xl ps-8 pe-8 py-2 text-xs outline-none bg-white font-bold"
                         />
                         {giftPickerSearch && (
@@ -2173,19 +2209,6 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                     className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-none bg-white font-mono"
                   />
                   <span className="text-[10px] text-zinc-400 block mt-0.5">الرقم 1 هو الأسبق بالتطبيق</span>
-                </div>
-
-                <div>
-                  <label className="block mb-1.5 text-zinc-900 font-bold">الحد لكل عميلة:</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={formPerCustomerLimit}
-                    onChange={(e) => setFormPerCustomerLimit(e.target.value)}
-                    placeholder="1"
-                    className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-none bg-white font-mono"
-                  />
-                  <span className="text-[10px] text-zinc-400 block mt-0.5">عدد مرات استفادة العميلة الواحدة</span>
                 </div>
               </div>
 

@@ -122,6 +122,7 @@ export function POSCashierWorkspace({
   hasOrdersManagePermission = false
 }: POSCashierWorkspaceProps) {
   const [cart, setCart] = useState<any[]>([]);
+  const [isWideCart, setIsWideCart] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD' | 'WALLET' | 'CREDIT'>('CASH');
@@ -1022,6 +1023,43 @@ export function POSCashierWorkspace({
     }
   };
 
+  // Thermal Printer Direct & Web Print Handler
+  const handlePrintReceipt = async () => {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.printReceipt && receiptData) {
+      try {
+        const payload = {
+          invoiceNumber: receiptData.invoiceNumber || receiptData.reference,
+          reference: receiptData.reference,
+          cashierName: receiptData.cashierName || activeCashierName,
+          date: new Date(receiptData.createdAt || Date.now()).toLocaleDateString('ar-JO-u-nu-latn') + ' ' + new Date(receiptData.createdAt || Date.now()).toLocaleTimeString('ar-JO-u-nu-latn', { hour: '2-digit', minute: '2-digit' }),
+          items: (receiptData.items || []).map((it: any) => ({
+            name: it.name,
+            shade: it.shade,
+            quantity: it.quantity,
+            unitPriceFils: it.unitPrice || 0,
+            totalFils: it.total || (it.unitPrice * it.quantity) || 0
+          })),
+          subtotalFils: receiptData.subtotal || 0,
+          taxFils: receiptData.taxAmount || 0,
+          discountFils: receiptData.discount || 0,
+          grossTotalFils: receiptData.total || 0,
+          paymentMethod: receiptData.paymentMethod || 'CASH',
+          amountTenderedFils: receiptData.amountTendered,
+          changeDueFils: receiptData.changeDue,
+          settings: printingSettings
+        };
+        const res = await (window as any).electronAPI.printReceipt(payload);
+        if (res?.success) {
+          showToast('تمت طباعة الفاتورة على الطابعة الحرارية بنجاح');
+          return;
+        }
+      } catch (printErr) {
+        console.warn('Desktop thermal print fallback to window.print:', printErr);
+      }
+    }
+    window.print();
+  };
+
   // Global Unified Hardware Barcode Scanner & Keyboard Shortcuts Listener
   useEffect(() => {
     let scanBuffer = '';
@@ -1123,7 +1161,7 @@ export function POSCashierWorkspace({
       if (e.key === shortcuts.printReceipt) {
         if (showReceiptModal) {
           e.preventDefault();
-          window.print();
+          handlePrintReceipt();
           return;
         }
       }
@@ -2354,7 +2392,7 @@ export function POSCashierWorkspace({
       playBeep();
       showToast(`تم حفظ الفاتورة أوفلاين ${offlineRef} بنجاح (جاهزة للطباعة والمزامنة)`);
       if (autoPrintEnabled) {
-        setTimeout(() => window.print(), 350);
+        setTimeout(() => handlePrintReceipt(), 350);
       }
       if (isCredit) {
         setCustomerName('عميل نقدي');
@@ -2415,7 +2453,7 @@ export function POSCashierWorkspace({
           playBeep();
           showToast(`تم إصدار الفاتورة رقم ${res.reference} بنجاح`);
           if (autoPrintEnabled) {
-            setTimeout(() => window.print(), 350);
+            setTimeout(() => handlePrintReceipt(), 350);
           }
           if (isCredit) {
             setCustomerName('عميل نقدي');
@@ -2471,7 +2509,7 @@ export function POSCashierWorkspace({
 
         {/* LEFT COLUMN: Barcode Scanner & Quick Sales Catalog (Monochrome Official) */}
         <div
-          className={`flex-grow md:w-[52%] lg:w-[50%] flex flex-col p-4 md:p-6 overflow-hidden bg-[#FAFAFA] ${
+          className={`flex-grow ${isWideCart ? 'md:w-[35%] lg:w-[32%]' : 'md:w-[46%] lg:w-[44%]'} flex flex-col p-3 md:p-5 overflow-hidden bg-[#FAFAFA] transition-all duration-300 ${
             mobileTab === 'catalog' ? 'flex' : 'hidden md:flex'
           }`}
         >
@@ -2797,114 +2835,261 @@ export function POSCashierWorkspace({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Cart & Checkout Panel (Wider Layout for fast checkout) */}
+        {/* RIGHT COLUMN: Cart & Checkout Panel (Wider, Highly Organized Ergonomic Layout) */}
         <div
-          className={`w-full md:w-[48%] lg:w-[50%] bg-white border-r border-zinc-200 flex flex-col h-full shadow-lg ${
+          className={`w-full ${isWideCart ? 'md:w-[64%] lg:w-[66%]' : 'md:w-[54%] lg:w-[56%]'} bg-white border-r border-zinc-200 flex flex-col h-full shadow-xl transition-all duration-300 ${
             mobileTab === 'cart' ? 'flex' : 'hidden md:flex'
           }`}
         >
-          <div className="p-3 border-b border-zinc-100 shrink-0 flex items-center gap-2">
+          {/* Cart Header & Quick Controls */}
+          <div className="p-3 bg-zinc-900 text-white border-b border-zinc-800 shrink-0 flex items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-center gap-2">
+              <ShoppingBag className="w-5 h-5 text-[#E6007E]" />
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-extrabold text-sm text-white">سلة المبيعات</h3>
+                  <span className="text-[11px] font-bold bg-[#E6007E] text-white px-2 py-0.5 rounded-full">
+                    {cart.reduce((sum, item) => sum + item.quantity, 0)} قطعة
+                  </span>
+                </div>
+                <span className="text-[10px] text-zinc-400 font-medium">
+                  {cart.length} {cart.length === 1 ? 'صنف واحد' : 'أصناف'} في الفاتورة الحالية
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {/* Wide Cart View Toggle */}
+              <button
+                type="button"
+                onClick={() => setIsWideCart(!isWideCart)}
+                className={`hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition border cursor-pointer ${
+                  isWideCart
+                    ? 'bg-[#E6007E] text-white border-[#E6007E] shadow-sm'
+                    : 'bg-zinc-800 text-zinc-300 hover:text-white border-zinc-700'
+                }`}
+                title={isWideCart ? 'العودة للوضع المتوازن' : 'توسيع عرض السلة (وضع الشاشة العريضة)'}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>{isWideCart ? 'عرض متوازن' : 'توسيع السلة'}</span>
+              </button>
+
+              {/* Hold / Recall Cart F6 */}
+              <button
+                type="button"
+                onClick={handleHoldRecallCart}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition cursor-pointer"
+                title="تعليق أو استرجاع الفاتورة (F6)"
+              >
+                <Clock className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">{heldCart && heldCart.length > 0 ? 'استرجاع الفاتورة' : 'تعليق'}</span>
+                <span className="text-[10px] font-mono opacity-70">F6</span>
+              </button>
+
+              {/* Clear Cart F8 */}
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm('هل تريد بالتأكيد إفراغ السلة بالكامل؟')) {
+                      setCart([]);
+                      showToast('تم تفريغ السلة');
+                    }
+                  }}
+                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-bold bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 transition cursor-pointer"
+                  title="تفريغ السلة (F8)"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span className="text-[10px] font-mono">F8</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Customer Selection Ribbon */}
+          <div className="p-2.5 bg-zinc-50 border-b border-zinc-200 shrink-0 flex items-center gap-2">
             <div className="relative flex-1">
               <input 
                 type="text" 
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="اسم العميل (عميل نقدي افتراضياً)" 
-                className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-hidden focus:border-black focus:ring-1 focus:ring-black"
+                className="w-full border border-zinc-300 rounded-xl px-3 py-1.5 text-xs font-bold outline-hidden focus:border-black focus:ring-1 focus:ring-black bg-white"
               />
             </div>
             {customerName && customerName !== 'عميل نقدي' && (
               <button
                 type="button"
                 onClick={() => setCustomerName('عميل نقدي')}
-                className="px-2.5 py-2 text-zinc-500 hover:text-black border border-zinc-200 hover:border-zinc-400 rounded-xl text-xs font-bold shrink-0 bg-zinc-50 transition"
+                className="px-2.5 py-1.5 text-zinc-600 hover:text-black border border-zinc-200 hover:border-zinc-400 rounded-xl text-xs font-bold shrink-0 bg-white transition cursor-pointer shadow-2xs"
                 title="إعادة التعيين لعميل نقدي"
               >
                 نقدي
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setShowCreditCustomerModal(true)}
+              className="px-2.5 py-1.5 text-zinc-700 hover:text-black border border-zinc-200 hover:border-zinc-400 rounded-xl text-xs font-bold shrink-0 bg-white transition cursor-pointer flex items-center gap-1 shadow-2xs"
+              title="اختيار أو تسجيل بيانات الزبونة"
+            >
+              <Users className="w-3.5 h-3.5 text-[#E6007E]" />
+              <span className="hidden sm:inline">زبونة مسجلة</span>
+            </button>
           </div>
 
-          <div className="flex-grow overflow-y-auto p-3 space-y-3">
-            {cart.map((item) => (
-              <div key={item.variantId} className="flex flex-col gap-2 border-b pb-3 text-xs md:text-sm bg-white p-2.5 rounded-xl border border-zinc-100 shadow-2xs">
-                <div className="flex justify-between items-start gap-2">
-                  <div className="flex-grow min-w-0">
-                    <h4 className="font-bold text-zinc-900 truncate">{item.name}</h4>
-                    <p className="text-[10px] text-zinc-500 font-mono">{item.size} | SKU: {item.sku}</p>
-                  </div>
-                  <button 
-                    onClick={() => handleRemoveItem(item.variantId)}
-                    className="text-red-500 hover:text-red-700 text-xs shrink-0 hover:underline"
-                  >
-                    إزالة
-                  </button>
-                </div>
-                
-                <div className="flex justify-between items-center pt-1">
-                  <div className="flex items-center border rounded-lg overflow-hidden bg-zinc-50">
-                    <button 
-                      onClick={() => handleUpdateQty(item.variantId, -1)}
-                      className="px-2.5 py-0.5 bg-zinc-100 hover:bg-zinc-200 font-bold"
-                    >
-                      -
-                    </button>
-                    <span className="px-3 font-bold text-xs">{item.quantity}</span>
-                    <button 
-                      onClick={() => handleUpdateQty(item.variantId, 1)}
-                      className="px-2.5 py-0.5 bg-zinc-100 hover:bg-zinc-200 font-bold"
-                    >
-                      +
-                    </button>
-                  </div>
-                  <span className="font-bold text-zinc-800 font-mono">
-                    {((item.price * item.quantity) / 1000).toFixed(3)} د.أ
-                  </span>
-                </div>
+          {/* Table Header for Clean, Professional Organization */}
+          {cart.length > 0 && (
+            <div className="bg-zinc-100/90 text-zinc-600 text-[11px] font-extrabold px-3 py-1.5 border-b border-zinc-200 grid grid-cols-12 gap-2 items-center shrink-0">
+              <span className="col-span-5 md:col-span-4 text-start">المنتج والتفاصيل</span>
+              <span className="col-span-2 text-center">السعر</span>
+              <span className="col-span-3 md:col-span-3 text-center">الكمية</span>
+              <span className="hidden md:inline md:col-span-1 text-center">خصم</span>
+              <span className="col-span-2 md:col-span-2 text-end">الإجمالي</span>
+            </div>
+          )}
 
-                {/* Line Item Discount (خصم خاص على الصنف) */}
-                <div className="flex items-center justify-between gap-2 bg-zinc-50 px-2.5 py-1.5 rounded-lg border border-zinc-200">
-                  <span className="text-[11px] font-bold text-zinc-700">خصم على هذا المنتج:</span>
-                  <div className="flex items-center gap-1">
-                    <span className="text-zinc-400 font-mono text-xs">-</span>
-                    <input 
-                      type="text" 
-                      inputMode="decimal"
-                      value={item.discount || ''}
-                      placeholder="0.00"
-                      onChange={(e) => handleUpdateItemDiscount(item.variantId, e.target.value)}
-                      className="w-16 border border-zinc-300 rounded px-1.5 py-0.5 text-center text-xs font-bold text-zinc-900 outline-none focus:border-black bg-white font-mono"
-                    />
-                    <span className="text-[10px] font-bold text-zinc-500">د.أ</span>
+          {/* Cart Items List - High-Density, Spacious & Clear for 5+ items */}
+          <div className="flex-grow overflow-y-auto p-2 divide-y divide-zinc-100 bg-[#FCFCFD]">
+            {cart.map((item) => {
+              const itemBaseTotal = item.price * item.quantity;
+              const itemDiscountFils = Math.round((parseFloat(item.discount || '0') || 0) * 1000) * item.quantity;
+              const itemFinalTotal = Math.max(0, itemBaseTotal - itemDiscountFils);
+              const hasDiscount = itemDiscountFils > 0;
+
+              return (
+                <div 
+                  key={item.variantId} 
+                  className="py-2.5 px-2 hover:bg-zinc-50/90 rounded-xl transition-colors text-xs flex flex-col gap-1.5 group border-b border-zinc-100 last:border-b-0"
+                >
+                  {/* Primary Row: Details, Unit Price, Stepper, Total, Remove */}
+                  <div className="grid grid-cols-12 gap-2 items-center">
+                    {/* Item Name & Details */}
+                    <div className="col-span-5 md:col-span-4 min-w-0 flex items-start gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(item.variantId)}
+                        className="text-zinc-400 hover:text-red-600 p-1 -ms-1 rounded-lg hover:bg-red-50 transition shrink-0 cursor-pointer"
+                        title="حذف هذا الصنف من الفاتورة"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-zinc-900 truncate leading-snug" title={item.name}>
+                          {item.name}
+                        </h4>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500 font-mono mt-0.5">
+                          {(item.shade || item.size) && (
+                            <span className="inline-block bg-zinc-100 text-zinc-700 px-1.5 py-0.2 rounded font-sans font-medium">
+                              {item.shade || item.size}
+                            </span>
+                          )}
+                          {item.sku && <span>SKU: {item.sku}</span>}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Unit Price */}
+                    <div className="col-span-2 text-center font-mono font-bold text-zinc-700 text-xs">
+                      {((item.price) / 1000).toFixed(3)}
+                    </div>
+
+                    {/* Quantity Stepper */}
+                    <div className="col-span-3 md:col-span-3 flex items-center justify-center">
+                      <div className="inline-flex items-center border border-zinc-300 rounded-lg overflow-hidden bg-white shadow-2xs">
+                        <button 
+                          type="button"
+                          onClick={() => handleUpdateQty(item.variantId, -1)}
+                          className="w-7 h-7 bg-zinc-50 hover:bg-zinc-200 active:bg-zinc-300 font-extrabold text-zinc-700 transition flex items-center justify-center cursor-pointer text-sm"
+                          title="إنقاص الكمية"
+                        >
+                          -
+                        </button>
+                        <span className="min-w-[28px] text-center font-mono font-black text-xs text-zinc-900 px-1">
+                          {item.quantity}
+                        </span>
+                        <button 
+                          type="button"
+                          onClick={() => handleUpdateQty(item.variantId, 1)}
+                          className="w-7 h-7 bg-zinc-50 hover:bg-zinc-200 active:bg-zinc-300 font-extrabold text-zinc-700 transition flex items-center justify-center cursor-pointer text-sm"
+                          title="زيادة الكمية"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Desktop Inline Discount */}
+                    <div className="hidden md:flex md:col-span-1 items-center justify-center">
+                      <input 
+                        type="text" 
+                        inputMode="decimal"
+                        value={item.discount || ''}
+                        placeholder="0.00"
+                        onChange={(e) => handleUpdateItemDiscount(item.variantId, e.target.value)}
+                        className="w-14 border border-zinc-200 focus:border-black rounded px-1 py-0.5 text-center text-[11px] font-mono font-bold text-zinc-800 bg-white outline-none shadow-2xs"
+                        title="خصم خاص على الحبة بالدينار"
+                      />
+                    </div>
+
+                    {/* Line Total */}
+                    <div className="col-span-2 md:col-span-2 text-end font-mono">
+                      {hasDiscount && (
+                        <div className="text-[10px] text-zinc-400 line-through">
+                          {(itemBaseTotal / 1000).toFixed(3)}
+                        </div>
+                      )}
+                      <div className="font-black text-black text-xs md:text-sm">
+                        {(itemFinalTotal / 1000).toFixed(3)} <span className="text-[10px] font-sans font-bold text-zinc-500">د.أ</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mobile-only item discount row */}
+                  <div className="flex md:hidden items-center justify-between gap-2 pt-1 border-t border-dashed border-zinc-100">
+                    <span className="text-[10px] text-zinc-500 font-bold">خصم الحبة:</span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-zinc-400 font-mono text-xs">-</span>
+                      <input 
+                        type="text" 
+                        inputMode="decimal"
+                        value={item.discount || ''}
+                        placeholder="0.00"
+                        onChange={(e) => handleUpdateItemDiscount(item.variantId, e.target.value)}
+                        className="w-16 border border-zinc-200 rounded px-1 py-0.5 text-center text-xs font-mono font-bold text-zinc-800 bg-white outline-none"
+                      />
+                      <span className="text-[10px] text-zinc-500 font-bold">د.أ</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {cart.length === 0 && (
-              <div className="h-full flex flex-col items-center justify-center text-zinc-400 py-12">
-                <span className="text-xs">السلة فارغة</span>
+              <div className="h-full flex flex-col items-center justify-center text-zinc-400 py-16 text-center space-y-2">
+                <div className="w-16 h-16 rounded-full bg-zinc-100 flex items-center justify-center text-zinc-300">
+                  <ShoppingBag className="w-8 h-8" />
+                </div>
+                <p className="text-sm font-bold text-zinc-600">سلة المبيعات فارغة حالياً</p>
+                <p className="text-xs text-zinc-400 max-w-xs">
+                  امسح باركود المنتج بجهاز الليزر أو اختر الصنف من الجدول لإضافته فوراً
+                </p>
               </div>
             )}
           </div>
 
-          {/* Checkout Totals & Submit */}
-          <div className="bg-zinc-50 p-4 border-t space-y-3 shrink-0">
-            <div className="space-y-2 text-xs md:text-sm text-zinc-600">
-              <div className="flex justify-between">
-                <span>المجموع الفرعي للأصناف</span>
-                <span className="font-mono">{(getSubtotal() / 1000).toFixed(3)} د.أ</span>
+          {/* Checkout Totals & Submit Area - Organized & Ergonomic */}
+          <div className="bg-zinc-50 p-3.5 border-t border-zinc-200 space-y-2.5 shrink-0 shadow-lg">
+            {/* Totals Summary */}
+            <div className="space-y-1.5 text-xs text-zinc-600">
+              <div className="flex justify-between items-center font-bold text-zinc-700">
+                <span>المجموع الفرعي:</span>
+                <span className="font-mono text-sm text-zinc-900">{(getSubtotal() / 1000).toFixed(3)} د.أ</span>
               </div>
 
-              {getItemDiscountsTotal() > 0 && (
-                <div className="flex justify-between text-zinc-800 font-medium">
-                  <span>مجموع خصومات الأصناف</span>
-                  <span className="font-mono">-{(getItemDiscountsTotal() / 1000).toFixed(3)} د.أ</span>
-                </div>
-              )}
-
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-zinc-700">خصم إضافي على الفاتورة</span>
+              {/* Discount Row */}
+              <div className="flex justify-between items-center text-zinc-700">
+                <span className="text-xs font-bold">خصم إضافي على الفاتورة:</span>
                 <div className="flex items-center gap-1">
                   <span className="text-zinc-400 font-mono text-xs">-</span>
                   <input 
@@ -2918,192 +3103,155 @@ export function POSCashierWorkspace({
                       setDiscountAmount(clean);
                     }}
                     placeholder="0.00"
-                    className="w-20 border border-zinc-300 rounded px-2 py-0.5 text-center text-xs font-bold text-zinc-900 outline-none focus:border-black bg-white font-mono"
+                    className="w-20 border border-zinc-300 rounded-lg px-2 py-0.5 text-center text-xs font-bold text-zinc-900 outline-none focus:border-black bg-white font-mono shadow-2xs"
                   />
                   <span className="text-[11px] font-bold text-zinc-500">د.أ</span>
                 </div>
               </div>
 
               {getDiscount() > 0 && (
-                <div className="flex justify-between text-zinc-900 font-bold">
-                  <span>إجمالي الخصم الممنوح</span>
+                <div className="flex justify-between text-rose-700 font-bold text-xs">
+                  <span>إجمالي الخصم الممنوح:</span>
                   <span className="font-mono">-{(getDiscount() / 1000).toFixed(3)} د.أ</span>
                 </div>
               )}
 
               {taxEnabled && (
-                <div className="flex justify-between">
-                  <span>ضريبة المبيعات ({taxRate}%)</span>
+                <div className="flex justify-between text-xs">
+                  <span>ضريبة المبيعات ({taxRate}%):</span>
                   <span className="font-mono">{(getTax() / 1000).toFixed(3)} د.أ</span>
                 </div>
               )}
-              <div className="flex justify-between text-base font-bold text-zinc-900 pt-1.5 border-t">
-                <span>الإجمالي الكلي المطلوب</span>
-                <span className="text-xl text-black font-mono font-black">
-                  {(getGrandTotal() / 1000).toFixed(3)} د.أ
-                </span>
-              </div>
+            </div>
+
+            {/* Grand Total Bar - Prominent & Luxurious */}
+            <div className="bg-zinc-900 text-white p-3 rounded-2xl flex justify-between items-center shadow-md border border-zinc-800">
+              <span className="font-black text-sm text-zinc-200">الإجمالي الكلي المطلوب:</span>
+              <span className="text-2xl text-emerald-400 font-mono font-black tracking-tight">
+                {(getGrandTotal() / 1000).toFixed(3)} <span className="text-sm font-sans font-bold text-zinc-300">د.أ</span>
+              </span>
             </div>
 
             {/* 4 Payment Methods: CASH, CARD, WALLET, CREDIT */}
-            <div className="space-y-2">
-              <label className="block text-[11px] font-bold text-zinc-600">طريقة الدفع والتسوية:</label>
-              <div className="grid grid-cols-4 gap-1.5 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('CASH')}
-                  className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
-                    paymentMethod === 'CASH'
-                      ? 'bg-black text-white border-black shadow-xs'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100'
-                  }`}
-                >
-                  <Banknote className="w-4 h-4" />
-                  <span>نقدي</span>
-                </button>
+            <div className="grid grid-cols-4 gap-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('CASH')}
+                className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                  paymentMethod === 'CASH'
+                    ? 'bg-black text-white border-black shadow-xs'
+                    : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                }`}
+              >
+                <Banknote className="w-3.5 h-3.5" />
+                <span className="text-[11px]">نقدي</span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('CARD')}
-                  className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
-                    paymentMethod === 'CARD'
-                      ? 'bg-black text-white border-black shadow-xs'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100'
-                  }`}
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>فيزا</span>
-                </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('CARD')}
+                className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                  paymentMethod === 'CARD'
+                    ? 'bg-black text-white border-black shadow-xs'
+                    : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span className="text-[11px]">فيزا</span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('WALLET')}
-                  className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
-                    paymentMethod === 'WALLET'
-                      ? 'bg-black text-white border-black shadow-xs'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100'
-                  }`}
-                >
-                  <Wallet className="w-4 h-4" />
-                  <span>محافظ CliQ</span>
-                </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('WALLET')}
+                className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                  paymentMethod === 'WALLET'
+                    ? 'bg-black text-white border-black shadow-xs'
+                    : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                }`}
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span className="text-[11px]">محافظ CliQ</span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaymentMethod('CREDIT');
-                    if (!customerName || customerName === 'عميل نقدي' || !customerPhone) {
-                      setShowCreditCustomerModal(true);
-                    }
-                  }}
-                  className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
-                    paymentMethod === 'CREDIT'
-                      ? 'bg-black text-white border-black shadow-xs'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100'
-                  }`}
-                >
-                  <Clock className="w-4 h-4" />
-                  <span>بيع آجل</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentMethod('CREDIT');
+                  if (!customerName || customerName === 'عميل نقدي' || !customerPhone) {
+                    setShowCreditCustomerModal(true);
+                  }
+                }}
+                className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                  paymentMethod === 'CREDIT'
+                    ? 'bg-black text-white border-black shadow-xs'
+                    : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span className="text-[11px]">بيع آجل</span>
+              </button>
             </div>
 
-            {/* WALLET / CliQ Payment Fields */}
+            {/* Optional Wallet Field */}
             {paymentMethod === 'WALLET' && (
-              <div className="space-y-2 text-xs border-t pt-2 bg-zinc-50 p-2.5 rounded-xl border-zinc-200">
-                <label className="block font-bold text-zinc-700">رقم المحفظة أو مرجع تحويل CliQ</label>
+              <div className="text-xs pt-1">
                 <input 
                   type="text" 
                   value={walletRef}
                   onChange={(e) => setWalletRef(e.target.value)}
-                  placeholder="مثال: CliQ ID أو هاتف المحفظة..."
+                  placeholder="رقم المحفظة أو مرجع تحويل CliQ..."
                   className="w-full border border-zinc-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-black bg-white"
                 />
               </div>
             )}
 
-            {/* CREDIT (بيع آجل / ذمم) Compact Summary Card (Saves Cart Space) */}
+            {/* Optional Credit Summary */}
             {paymentMethod === 'CREDIT' && (
-              <div className="border-2 border-zinc-900 bg-zinc-50 p-2.5 rounded-xl text-xs space-y-2 animate-fade-in">
+              <div className="border border-zinc-900 bg-zinc-100 p-2 rounded-xl text-xs space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-zinc-900 flex items-center gap-1.5 text-xs">
-                    <Clock className="w-4 h-4 text-zinc-700" />
-                    فاتورة بيع آجل (ذمة)
+                  <span className="font-extrabold text-zinc-900 text-xs flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>آجل: {customerName !== 'عميل نقدي' ? customerName : 'لم يتم تحديد الزبونة'}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowCreditCustomerModal(true)}
-                    className="text-[11px] font-bold text-blue-600 hover:text-blue-800 underline flex items-center gap-1 cursor-pointer"
+                    className="text-[11px] font-bold text-blue-700 underline cursor-pointer"
                   >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    {customerName && customerName !== 'عميل نقدي' ? 'تعديل البيانات' : 'تحديد الزبونة'}
+                    تحديد الزبونة
                   </button>
                 </div>
-
-                {customerName && customerName !== 'عميل نقدي' ? (
-                  <div className="bg-white border border-zinc-200 rounded-lg p-2.5 space-y-1.5 shadow-2xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-black text-zinc-900 text-xs">{customerName}</span>
-                      <span className="text-[11px] font-mono text-zinc-600 font-bold" dir="ltr">{customerPhone || 'بدون هاتف'}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-zinc-600 border-t border-zinc-100 pt-1">
-                      <span>الاستحقاق: <strong className="text-zinc-800">{creditDueDate || 'غير محدد'}</strong></span>
-                      {customerCreditInfo?.found && customerCreditInfo.totalDebtFils > 0 && (
-                        <span className="text-[10px] bg-rose-50 text-rose-700 font-black px-1.5 py-0.5 rounded border border-rose-200">
-                          ذمة سابقة: {(customerCreditInfo.totalDebtFils / 1000).toFixed(3)} د.أ
-                        </span>
-                      )}
-                    </div>
-                    {creditNotes && (
-                      <p className="text-[10px] text-zinc-500 truncate border-t border-zinc-100 pt-1">
-                        ملاحظة: {creditNotes}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setShowCreditCustomerModal(true)}
-                    className="w-full py-2.5 bg-black hover:bg-zinc-800 text-white rounded-lg text-center font-bold text-xs flex items-center justify-center gap-2 transition shadow-xs cursor-pointer"
-                  >
-                    <Users className="w-4 h-4" />
-                    <span>تحديد بيانات الزبونة وتاريخ الاستحقاق *</span>
-                  </button>
-                )}
               </div>
             )}
 
-            {/* General Invoice Notes (Available for all payment methods) */}
-            <div className="space-y-1 text-xs pt-1">
-              <label className="block text-[11px] font-bold text-zinc-700 flex items-center gap-1">
-                <FileText className="w-3.5 h-3.5 text-zinc-600" />
-                <span>ملاحظات على الفاتورة (تطبع على الفاتورة):</span>
-              </label>
+            {/* Optional Invoice Notes Accordion */}
+            <div className="text-xs">
               <input
                 type="text"
                 value={invoiceNotes}
                 onChange={(e) => setInvoiceNotes(e.target.value)}
-                placeholder="اكتب أي ملاحظة أو شرط خاص ليظهر على الفاتورة المطبوعة..."
-                className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs outline-none focus:border-black focus:ring-1 focus:ring-black bg-white transition shadow-2xs font-medium"
+                placeholder="ملاحظات تطبع على الفاتورة (اختياري)..."
+                className="w-full border border-zinc-200 rounded-xl px-3 py-1.5 text-xs outline-none focus:border-black bg-white shadow-2xs font-medium"
               />
             </div>
 
+            {/* Submit Checkout Button */}
             <button
               onClick={handleCheckout}
               disabled={isPending || cart.length === 0}
-              className="w-full text-white font-extrabold py-3.5 rounded-xl transition-all shadow-md disabled:opacity-50 text-sm flex items-center justify-center gap-2 active:scale-98 bg-black hover:bg-zinc-800"
+              className="w-full text-white font-black py-3.5 rounded-2xl transition-all shadow-lg disabled:opacity-50 text-sm flex items-center justify-center gap-2 active:scale-98 bg-black hover:bg-zinc-800 cursor-pointer"
             >
               {isPending ? (
                 <span>جاري حفظ ومعالجة الفاتورة...</span>
               ) : paymentMethod === 'CREDIT' ? (
                 <>
-                  <Clock className="w-4 h-4" />
-                  <span>تأكيد تسجيل الفاتورة في البيع الآجل</span>
+                  <Clock className="w-4 h-4 text-amber-300" />
+                  <span>تأكيد تسجيل الفاتورة في البيع الآجل [F4]</span>
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>تأكيد الدفع وإصدار الفاتورة</span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <span>إتمام عملية البيع وطباعة الفاتورة [F4]</span>
                 </>
               )}
             </button>
@@ -3625,8 +3773,8 @@ export function POSCashierWorkspace({
                   />
                 )}
                 <h2 className="font-bold text-sm tracking-wider">{printingSettings.receiptHeader || 'محل غزل للمكياج والعناية'}</h2>
-                <p className="text-[10px] text-zinc-600">عين الباشا - شارع القدس</p>
-                <p className="text-[10px] text-zinc-600">هاتف: <span dir="ltr">+962776299243</span></p>
+                <p className="text-[10px] text-zinc-600">{(printingSettings as any).shopAddress || 'عين الباشا - شارع القدس'}</p>
+                <p className="text-[10px] text-zinc-600">هاتف: <span dir="ltr">{(printingSettings as any).shopPhone || '+962776299243'}</span></p>
               </div>
 
               {/* Invoice Meta */}
@@ -3764,7 +3912,7 @@ export function POSCashierWorkspace({
             <div className="w-full grid grid-cols-2 gap-3 pt-5 mt-2 border-t border-zinc-100">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => handlePrintReceipt()}
                 className="bg-black hover:bg-zinc-800 text-white font-extrabold py-3 px-4 rounded-xl text-sm transition shadow-md flex items-center justify-center gap-2 active:scale-95"
               >
                 <Printer className="w-4 h-4" />

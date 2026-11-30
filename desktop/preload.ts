@@ -19,6 +19,16 @@ export interface PrintReceiptPayload {
   paymentMethod: string;
   amountTenderedFils?: number;
   changeDueFils?: number;
+  settings?: {
+    receiptPaperWidth?: '80mm' | '58mm';
+    showShopLogo?: boolean;
+    receiptHeader?: string;
+    shopSubtitle?: string;
+    shopAddress?: string;
+    shopPhone?: string;
+    receiptFooter?: string;
+    showBarcodeOnReceipt?: boolean;
+  };
 }
 
 export interface DeviceConfig {

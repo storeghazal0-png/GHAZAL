@@ -20,6 +20,8 @@ import {
   OffersIcon,
   FaceCareIcon,
   DeodorantsIcon,
+  BodyCareIcon,
+  SunscreenIcon,
 } from '@/components/CategoryIcons';
 
 interface Params {
@@ -101,7 +103,7 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
       dbLoadedSuccessfully = true;
       // Filter to active root categories (all categories are unified)
       storeCategories = allSynchronizedCats.filter(
-        (c) => !c.parentId && c.isActive !== false
+        (c) => !c.parentId && c.isActive !== false && c.slug !== 'old-cash-category'
       );
     }
   } catch (err) {
@@ -111,41 +113,38 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
   // Fallback default categories only if DB failed or returned 0 categories
   if (!dbLoadedSuccessfully && storeCategories.length === 0) {
     storeCategories = [
-      { id: 'cat-makeup', name: 'المكياج', slug: 'makeup', imagePath: '/logo.png', channel: 'SHARED' },
-      { id: 'cat-skincare', name: 'العناية بالبشرة', slug: 'skincare', imagePath: '/logo.png', channel: 'SHARED' },
-      { id: 'cat-haircare', name: 'العناية بالشعر', slug: 'haircare', imagePath: '/logo.png', channel: 'SHARED' },
       { id: 'cat-fragrances', name: 'العطور', slug: 'fragrances', imagePath: '/logo.png', channel: 'SHARED' },
-      { id: 'cat-face-care', name: 'العناية بالوجه', slug: 'face-care', imagePath: '/logo.png', channel: 'SHARED' },
+      { id: 'cat-haircare', name: 'العناية بالشعر', slug: 'haircare', imagePath: '/logo.png', channel: 'SHARED' },
+      { id: 'cat-skincare', name: 'العناية بالبشرة', slug: 'skincare', imagePath: '/logo.png', channel: 'SHARED' },
+      { id: 'cat-deodorants', name: 'مزيلات عرق', slug: 'deodorants', imagePath: '/logo.png', channel: 'SHARED' },
+      { id: 'cat-makeup', name: 'المكياج', slug: 'makeup', imagePath: '/logo.png', channel: 'SHARED' },
       { id: 'cat-accessories', name: 'الإكسسوارات', slug: 'accessories', imagePath: '/logo.png', channel: 'SHARED' },
       { id: 'cat-beauty-tools', name: 'أدوات التجميل', slug: 'beauty-tools', imagePath: '/logo.png', channel: 'SHARED' },
+      { id: 'cat-bodycare', name: 'العناية بالجسم', slug: 'bodycare', imagePath: '/logo.png', channel: 'SHARED' },
+      { id: 'cat-sunscreens', name: 'واقيات شمس', slug: 'sunscreens', imagePath: '/logo.png', channel: 'SHARED' },
+      { id: 'cat-offers-gifts', name: 'هدايا وعروض', slug: 'offers-gifts', imagePath: '/logo.png', channel: 'SHARED' },
     ];
   }
 
-  // Filter out any duplicate offers/gifts category from the root list before adding dedicated offers item
-  const filteredRootCats = storeCategories.filter(
-    (c) => c.slug !== 'offers' && c.id !== 'offers' && c.name !== 'هدايا وعروض'
-  );
+  const circularCategories = storeCategories.map((cat) => {
+    const hasCustomImage = Boolean(
+      cat.imagePath && 
+      cat.imagePath !== '/logo.png' && 
+      !cat.imagePath.includes('logo.png')
+    );
+    const displayName = getCategoryDisplayName(cat, isAr);
+    const isOffers = cat.slug === 'offers' || cat.slug === 'offers-gifts' || cat.name === 'هدايا وعروض';
 
-  const circularCategories = [
-    ...filteredRootCats.map((cat) => {
-      const hasCustomImage = Boolean(cat.imagePath && cat.imagePath !== '/logo.png' && !cat.imagePath.includes('logo.png'));
-      const displayName = getCategoryDisplayName(cat, isAr);
-      return {
-        id: cat.id || cat.slug,
-        name: displayName,
-        href: `/${locale}/shop?category=${cat.id || cat.slug}`,
-        imagePath: hasCustomImage ? cat.imagePath : null,
-        icon: !hasCustomImage ? getCategoryIcon(cat) : null,
-      };
-    }),
-    {
-      id: 'offers-entry',
-      name: isAr ? 'هدايا وعروض' : 'Gifts & Sets',
-      href: `/${locale}/shop?filter=offers`,
-      imagePath: null,
-      icon: <OffersIcon className="w-9 h-9 md:w-11 md:h-11" />,
-    },
-  ];
+    return {
+      id: cat.id || cat.slug,
+      name: displayName,
+      href: isOffers 
+        ? `/${locale}/shop?category=${cat.slug || cat.id}`
+        : `/${locale}/shop?category=${cat.slug || cat.id}`,
+      imagePath: hasCustomImage ? cat.imagePath : null,
+      icon: !hasCustomImage ? getCategoryIcon(cat) : null,
+    };
+  });
 
   // 2. Real Storefront Products from the unified catalog
   const customBadges = await getProductCustomBadges();
@@ -388,6 +387,12 @@ function getCategoryIcon(cat: { name: string; slug?: string }) {
   if (slug.includes('tool') || slug.includes('brush') || name.includes('أدوات') || name.includes('فرش')) {
     return <ToolsIcon className="w-9 h-9 md:w-11 md:h-11" />;
   }
+  if (slug.includes('body') || name.includes('جسم')) {
+    return <BodyCareIcon className="w-9 h-9 md:w-11 md:h-11" />;
+  }
+  if (slug.includes('sun') || name.includes('شمس') || name.includes('واقي')) {
+    return <SunscreenIcon className="w-9 h-9 md:w-11 md:h-11" />;
+  }
   if (slug.includes('offer') || slug.includes('gift') || name.includes('هدايا') || name.includes('عرض') || name.includes('عروض')) {
     return <OffersIcon className="w-9 h-9 md:w-11 md:h-11" />;
   }
@@ -409,6 +414,8 @@ function getCategoryDisplayName(cat: { name: string; slug?: string; nameEn?: str
   if (slug.includes('fragrance') || slug.includes('perfume') || name.includes('عطور') || name.includes('عطر')) return 'Perfumes';
   if (slug.includes('tool') || slug.includes('brush') || name.includes('أدوات') || name.includes('فرش')) return 'Beauty Tools';
   if (slug.includes('accessori') || name.includes('إكسسوار') || name.includes('اكسسوار')) return 'Accessories';
+  if (slug.includes('body') || name.includes('جسم')) return 'Body Care';
+  if (slug.includes('sun') || name.includes('شمس') || name.includes('واقي')) return 'Sun Protection';
   if (slug.includes('gift') || slug.includes('offer') || name.includes('هدايا') || name.includes('عروض') || name.includes('عرض')) return 'Offers & Gifts';
 
   return cat.name;

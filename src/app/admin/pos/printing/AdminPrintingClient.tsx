@@ -100,20 +100,45 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
           </div>
 
           <div>
-            <label className="block font-bold text-zinc-700 mb-1">الترويسة العلوية للإيصال:</label>
+            <label className="block font-bold text-zinc-700 mb-1">الترويسة العلوية للإيصال (اسم المحل):</label>
             <input
               type="text"
-              value={settings.receiptHeader}
+              value={settings.receiptHeader || ''}
               onChange={(e) => setSettings(s => ({ ...s, receiptHeader: e.target.value }))}
+              placeholder="محل غزل للمكياج والعناية"
               className="w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl font-bold text-zinc-800"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-zinc-700 mb-1">عنوان الفرع المطبوع:</label>
+              <input
+                type="text"
+                value={settings.shopAddress || ''}
+                onChange={(e) => setSettings(s => ({ ...s, shopAddress: e.target.value }))}
+                placeholder="عين الباشا - شارع القدس"
+                className="w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl font-bold text-zinc-800 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-zinc-700 mb-1">هاتف المحل على الفاتورة:</label>
+              <input
+                type="text"
+                value={settings.shopPhone || ''}
+                onChange={(e) => setSettings(s => ({ ...s, shopPhone: e.target.value }))}
+                placeholder="+962776299243"
+                className="w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl font-bold text-zinc-800 text-xs font-mono"
+                dir="ltr"
+              />
+            </div>
           </div>
 
           <div>
             <label className="block font-bold text-zinc-700 mb-1">التذييل وسياسة الاسترجاع (أسفل الفاتورة):</label>
             <textarea
               rows={3}
-              value={settings.receiptFooter}
+              value={settings.receiptFooter || ''}
               onChange={(e) => setSettings(s => ({ ...s, receiptFooter: e.target.value }))}
               className="w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl font-bold text-zinc-800"
             />
@@ -123,7 +148,7 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
             <label className="flex items-center gap-2 p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl cursor-pointer">
               <input
                 type="checkbox"
-                checked={settings.showShopLogo}
+                checked={settings.showShopLogo !== false}
                 onChange={(e) => setSettings(s => ({ ...s, showShopLogo: e.target.checked }))}
                 className="rounded text-[#E6007E]"
               />
@@ -133,12 +158,57 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
             <label className="flex items-center gap-2 p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl cursor-pointer">
               <input
                 type="checkbox"
-                checked={settings.showBarcodeOnReceipt}
+                checked={settings.showBarcodeOnReceipt !== false}
                 onChange={(e) => setSettings(s => ({ ...s, showBarcodeOnReceipt: e.target.checked }))}
                 className="rounded text-[#E6007E]"
               />
               <span className="font-bold text-zinc-700">طباعة باركود الفاتورة أسفل الإيصال لتسهيل الإرجاع السريع</span>
             </label>
+
+            <label className="flex items-center gap-2 p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.autoPrintReceipt !== false}
+                onChange={(e) => setSettings(s => ({ ...s, autoPrintReceipt: e.target.checked }))}
+                className="rounded text-[#E6007E]"
+              />
+              <span className="font-bold text-zinc-700">طباعة الفاتورة تلقائياً عند إتمام كل عملية بيع في الكاشير</span>
+            </label>
+          </div>
+
+          {/* Live Thermal Receipt Preview Box */}
+          <div className="p-4 bg-zinc-50 rounded-2xl border border-zinc-200 space-y-2">
+            <span className="font-bold text-zinc-600 text-[11px] block">معاينة الفاتورة الحرارية الحية (تتحدث مباشرة):</span>
+            <div 
+              style={{ maxWidth: settings.receiptPaperWidth === '58mm' ? '220px' : '280px' }}
+              className="bg-white p-3 rounded-xl border border-zinc-300 mx-auto text-center font-mono text-[10px] text-zinc-900 shadow-sm space-y-1"
+            >
+              {settings.showShopLogo !== false && (
+                <div className="font-black text-xs text-[#E6007E] tracking-wider mb-0.5">GHAZAL</div>
+              )}
+              <div className="font-bold text-xs">{settings.receiptHeader || 'محل غزل للمكياج والعناية'}</div>
+              <div className="text-[9px] text-zinc-500">{settings.shopAddress || 'عين الباشا - شارع القدس'}</div>
+              <div className="text-[9px] text-zinc-500" dir="ltr">{settings.shopPhone || '+962776299243'}</div>
+              <div className="border-t border-dashed border-zinc-400 my-1" />
+              <div className="flex justify-between text-[9px]">
+                <span>فاتورة مبيعات</span>
+                <span>#GHZ-10024</span>
+              </div>
+              <div className="flex justify-between font-bold text-xs pt-1 border-t border-zinc-200">
+                <span>المجموع النهائي:</span>
+                <span dir="ltr">12.500 د.أ</span>
+              </div>
+              <div className="border-t border-dashed border-zinc-400 my-1" />
+              <div className="text-[8px] text-zinc-500 whitespace-pre-line leading-relaxed">
+                {settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️'}
+              </div>
+              {settings.showBarcodeOnReceipt !== false && (
+                <div className="pt-1 text-[9px] font-mono tracking-widest text-zinc-400">
+                  |||| | ||||| ||| |||
+                  <div className="text-[8px]">*GHZ-10024*</div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

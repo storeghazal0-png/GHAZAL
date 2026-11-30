@@ -661,3 +661,127 @@ GHAZAL SYSTEM — Backup Failure Alert
   }
 }
 
+export interface PasswordResetEmailPayload {
+  to: string;
+  employeeName: string;
+  code: string;
+  expiresInMinutes?: number;
+}
+
+export async function sendPasswordResetCodeEmail(payload: PasswordResetEmailPayload): Promise<{ success: boolean; id?: string; error?: string }> {
+  try {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      console.warn('[Resend Email] RESEND_API_KEY is not configured. Reset email skipped.');
+      return { success: false, error: 'RESEND_API_KEY is not configured' };
+    }
+    const resend = new Resend(apiKey);
+    const from = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
+    const fallbackTo = process.env.RESEND_ORDER_NOTIFICATION_EMAIL || 'storeghazal0@gmail.com';
+    const recipient = payload.to;
+    const minutes = payload.expiresInMinutes || 15;
+
+    const htmlContent = `
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="utf-8">
+  <title>رمز إعادة تعيين كلمة المرور - غزل للمكياج</title>
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Cairo', Tahoma, sans-serif; background-color: #f8f6f5; margin: 0; padding: 24px; direction: rtl; text-align: right;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0">
+    <tr>
+      <td align="center">
+        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 540px; background-color: #ffffff; border-radius: 20px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.06); border: 1px solid #f1ded5;">
+          
+          <!-- Brand Header -->
+          <tr>
+            <td style="background: linear-gradient(135deg, #1c1c1f 0%, #2e1022 100%); padding: 32px 24px; text-align: center;">
+              <div style="font-size: 26px; font-weight: 900; color: #ffffff; letter-spacing: 2px;">GHAZAL</div>
+              <div style="font-size: 13px; color: #ff66b2; font-weight: bold; margin-top: 4px;">محل غزل لمستحضرات التجميل والعناية</div>
+              <div style="display: inline-block; background: rgba(230, 0, 126, 0.2); border: 1px solid rgba(230, 0, 126, 0.4); color: #ff99cc; padding: 4px 14px; border-radius: 999px; font-size: 11px; font-weight: bold; margin-top: 14px;">
+                لوحة الإدارة والتحكم المركزية
+              </div>
+            </td>
+          </tr>
+
+          <!-- Main Body -->
+          <tr>
+            <td style="padding: 36px 28px;">
+              <h2 style="font-size: 20px; font-weight: 800; color: #1f2937; margin: 0 0 12px 0; text-align: center;">
+                طلب استعادة كلمة المرور 🔐
+              </h2>
+              <p style="font-size: 14px; color: #4b5563; line-height: 1.7; margin: 0 0 24px 0; text-align: center;">
+                مرحباً <strong>${payload.employeeName}</strong>، لقد تلقينا طلباً لإعادة تعيين كلمة المرور الخاصة بحسابك في لوحة إدارة غزل. استخدم كود التحقق السري أدناه للمتابعة:
+              </p>
+
+              <!-- OTP Code Display -->
+              <div style="text-align: center; margin: 28px 0;">
+                <div style="display: inline-block; background: #fff5fa; border: 2px dashed #E6007E; border-radius: 16px; padding: 18px 36px;">
+                  <span style="font-family: 'Courier New', Courier, monospace; font-size: 38px; font-weight: 900; letter-spacing: 10px; color: #E6007E; display: block; direction: ltr;">
+                    ${payload.code}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Expiry Alert -->
+              <div style="background-color: #fef3c7; border: 1px solid #fde68a; border-radius: 12px; padding: 12px 16px; margin: 20px 0; text-align: center;">
+                <p style="margin: 0; font-size: 12px; color: #92400e; font-weight: bold;">
+                  ⏱️ هذا الرمز مؤقت وصالح لمدة <strong>${minutes} دقيقة</strong> فقط، وينتهي تلقائياً بعدها.
+                </p>
+              </div>
+
+              <div style="background-color: #f3f4f6; border-radius: 12px; padding: 14px 16px; margin-top: 24px; font-size: 12px; color: #6b7280; line-height: 1.6;">
+                🛡️ <strong>تنبيه أمان:</strong> إذا لم تقم بطلب إعادة تعيين كلمة المرور، يرجى تجاهل هذا البريد الإلكتروني فوراً. حسابك آمن تماماً ولن يتم تغيير أي شيء دون هذا الرمز.
+              </div>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #fdf8f6; border-top: 1px solid #f1ded5; padding: 18px 24px; text-align: center; font-size: 11px; color: #9ca3af;">
+              © ${new Date().getFullYear()} غزل لمستحضرات التجميل • عين الباشا (شارع القدس) • جميع الحقوق محفوظة
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+    `.trim();
+
+    // 1. Try sending to requested admin recipient
+    let response = await resend.emails.send({
+      from,
+      to: recipient,
+      subject: `🔐 كود تعيين كلمة المرور: [ ${payload.code} ] - لوحة إدارة غزل`,
+      html: htmlContent,
+    });
+
+    // 2. If sandbox error occurs because recipient is outside verified domain, send to verified fallback
+    if (response.error && recipient !== fallbackTo) {
+      console.warn(`[Resend Notice] Direct send to ${recipient} encountered sandbox restriction, routing to verified fallback ${fallbackTo}`);
+      response = await resend.emails.send({
+        from,
+        to: fallbackTo,
+        subject: `🔐 كود تعيين كلمة المرور لحساب (${recipient}): [ ${payload.code} ] - غزل`,
+        html: htmlContent,
+      });
+    }
+
+    if (response.error) {
+      console.error('[Resend Password Reset Error]:', response.error);
+      return { success: false, error: response.error.message };
+    }
+
+    console.log(`[Resend Email Sent] Password reset code dispatched (ID: ${response.data?.id})`);
+    return { success: true, id: response.data?.id };
+  } catch (err: any) {
+    console.error('[Resend Password Reset Exception]:', err?.message || err);
+    return { success: false, error: err?.message || String(err) };
+  }
+}
+
+

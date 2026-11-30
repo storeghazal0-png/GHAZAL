@@ -132,14 +132,18 @@ export default async function ShopPage({
     }
 
     if (filterParam === 'offers') {
+      const orConditions: any[] = [
+        { category: { slug: 'offers-gifts' } },
+        { category: { slug: 'offers' } },
+        { category: { name: { contains: 'عروض' } } }
+      ];
       if (promoTargetIds.length > 0) {
-        where.OR = [
+        orConditions.push(
           { id: { in: promoTargetIds } },
           { slug: { in: promoTargetIds } }
-        ];
-      } else {
-        where.id = 'NO_ACTIVE_PROMOTIONS';
+        );
       }
+      where.OR = orConditions;
     }
 
     if (genderStr) where.genderId = genderStr;
@@ -315,6 +319,34 @@ export default async function ShopPage({
       subtitle: isAr
         ? 'خصومات وعروض على أفضل منتجات التجميل والمكياج بأسعار خاصة ولفترة محدودة.'
         : 'Discounts on top beauty products for a limited time.',
+    },
+    'offers-gifts': {
+      badge: isAr ? 'هدايا وبكجات حصرية' : 'Exclusive Gifts & Sets',
+      title: isAr ? 'هدايا وعروض غزل المميزة' : 'Ghazal Special Gifts & Offers',
+      subtitle: isAr
+        ? 'باقات تجميل متكاملة، بوكسات هدايا فاخرة، وتخفيضات استثنائية تناسب ذوقك الراقي.'
+        : 'Curated beauty bundles, luxury gift sets, and exceptional discounts.',
+    },
+    bodycare: {
+      badge: isAr ? 'نعومة وانتعاش يدوم' : 'Soft & Fresh Skin',
+      title: isAr ? 'العناية الفائقة بالجسم' : 'Body Care Collection',
+      subtitle: isAr
+        ? 'لوشنات مرطبة، مقشرات طبيعية، وزيوت معطرة لتغذية بشرة جسمك ومنحها ملمساً حريرياً ورائحة جذابة.'
+        : 'Moisturizing lotions, body scrubs, and scented oils for soft, glowing skin.',
+    },
+    sunscreens: {
+      badge: isAr ? 'حماية فائقة من أشعة الشمس' : 'Superior Sun Protection',
+      title: isAr ? 'واقيات الشمس الطبية' : 'Sun Protection & Sunscreens',
+      subtitle: isAr
+        ? 'واقيات شمس طبية بمعامل حماية عالي SPF 50+ تحمي بشرتك من التصبغات والحروق بتركيبات خفيفة وغير دهنية.'
+        : 'Broad-spectrum SPF 50+ sunscreens protecting against UVA/UVB rays with lightweight formulas.',
+    },
+    deodorants: {
+      badge: isAr ? 'انتعاش وحماية على مدار الساعة' : '24h Freshness & Care',
+      title: isAr ? 'مزيلات العرق والانتعاش' : 'Deodorants & Freshness',
+      subtitle: isAr
+        ? 'تشكيلة مميزة من مزيلات العرق الطبية واللطيفة على البشرة لتمنحكِ ثقة وانتعاشاً يدوم طوال اليوم.'
+        : 'Gentle, dermatologist-tested deodorants and antiperspirants for all-day freshness.',
     },
   };
 

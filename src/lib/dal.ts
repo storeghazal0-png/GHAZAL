@@ -18,14 +18,17 @@ export async function requireAuth(redirectTo: string = '/admin/login') {
 }
 
 export async function requirePOSAuth() {
-  const session = await getOrCreateResilientCashierSession();
+  const session = await getCurrentSession();
+  if (!session) {
+    redirect('/pos/login');
+  }
   return session;
 }
 
 export async function requireAdmin() {
   const session = await requireAuth();
   const roleName = session.employee?.role?.name ? session.employee.role.name.toUpperCase() : '';
-  if (roleName !== 'ADMIN' && roleName !== 'SUPER ADMIN') {
+  if (roleName !== 'ADMIN' && roleName !== 'SUPER ADMIN' && roleName !== 'OPERATIONS_ADMIN' && roleName !== 'OPS_ADMIN') {
     throw new Error('Unauthorized Access: Administrator role required');
   }
   return session;
@@ -55,19 +58,13 @@ const SENSITIVE_OPERATIONS = new Set([
 ]);
 
 export async function requirePermission(action: string) {
-  let session = await getCurrentSession();
-  if (!session && (action.startsWith('pos:') || process.env.NODE_ENV !== 'production')) {
-    session = await getOrCreateResilientCashierSession();
-  }
+  const session = await getCurrentSession();
   
   if (!session) {
-    try {
+    if (action.startsWith('pos:') || action.includes('pos')) {
+      redirect('/pos/login');
+    } else {
       redirect('/admin/login');
-    } catch (e: any) {
-      if (e?.digest?.startsWith('NEXT_REDIRECT') || e?.message?.includes('NEXT_REDIRECT')) {
-        throw e;
-      }
-      session = await getOrCreateResilientCashierSession();
     }
   }
   
@@ -75,6 +72,14 @@ export async function requirePermission(action: string) {
   const roleName = session.employee?.role?.name ? session.employee.role.name.toUpperCase() : '';
 
   if (roleName === 'ADMIN' || roleName === 'SUPER ADMIN') {
+    return session;
+  }
+
+  // Operations Admin has operational access to products, orders, pos, deliveries, rewards, customers, etc.
+  if (roleName === 'OPERATIONS_ADMIN' || roleName === 'OPS_ADMIN') {
+    if (action === 'manage:employees' || action === 'manage:system' || action === 'system:backup') {
+      throw new Error('Unauthorized Access: Super Admin authorization required for this action.');
+    }
     return session;
   }
 

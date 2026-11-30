@@ -75,6 +75,15 @@ export default function AdminLoginPage() {
                 </button>
               </div>
             </div>
+            
+            <div className="flex items-center justify-end pt-0.5">
+              <a
+                href="/admin/forgot-password"
+                className="text-xs font-bold text-[#E6007E] hover:text-[#c4006b] transition underline"
+              >
+                نسيت كلمة المرور؟ (استعادة عبر كود الإيميل)
+              </a>
+            </div>
           </div>
 
           {state?.error && (

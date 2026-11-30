@@ -1,8 +1,9 @@
 'use server';
 
 import { prisma } from '@/lib/db';
-import { verifyPassword, createSession, setSessionCookie, deleteSessionCookie, invalidateSession, getCurrentSession } from '@/lib/auth';
+import { verifyPassword, createSession, setSessionCookie, deleteSessionCookie, invalidateSession, getCurrentSession, hashPassword } from '@/lib/auth';
 import { verifyTOTP, generateTOTPSecret, getTOTPProvisioningUrl } from '@/lib/totp';
+import { sendPasswordResetCodeEmail } from '@/lib/email';
 import { z } from 'zod';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
@@ -233,7 +234,7 @@ export async function login(prevState: any, formData: FormData) {
   const { token, expiresAt, role } = sessionData;
   await setSessionCookie(token, expiresAt, role);
   
-  if (employee.role?.name?.toLowerCase() === 'cashier' || roleName?.toLowerCase() === 'cashier') {
+  if (loginType === 'pos' || employee.role?.name?.toLowerCase() === 'cashier' || roleName?.toLowerCase() === 'cashier') {
     redirect('/pos/cashier');
   } else {
     redirect('/admin/dashboard');
@@ -505,3 +506,152 @@ export async function verifyUnlockPassword(password: string) {
 
   return { success: true };
 }
+
+// ====================================================================
+// ADMIN PASSWORD RESET VIA RESEND OTP (استعادة كلمة مرور الأدمن)
+// ====================================================================
+
+export async function requestPasswordResetCode(email: string): Promise<{ success: boolean; error?: string; message?: string }> {
+  try {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return { success: false, error: 'يرجى إدخال بريد إلكتروني صحيح' };
+    }
+
+    const employee = await prisma.employee.findUnique({
+      where: { email: cleanEmail },
+      include: { role: true }
+    });
+
+    if (!employee) {
+      return { success: false, error: 'البريد الإلكتروني المدخل غير مسجل لأي مسؤول في النظام' };
+    }
+
+    if (!employee.isActive) {
+      return { success: false, error: 'هذا الحساب معطل حالياً، يرجى مراجعة إدارة النظام' };
+    }
+
+    // Generate secure 6-digit numeric OTP code
+    const code = Math.floor(100000 + crypto.randomInt(0, 900000)).toString();
+    const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes
+
+    const settingKey = `pwd_reset_${cleanEmail}`;
+    const payload = JSON.stringify({ code, expiresAt, attempts: 0 });
+
+    await prisma.siteSettings.upsert({
+      where: { key: settingKey },
+      update: { value: payload },
+      create: { key: settingKey, value: payload }
+    });
+
+    const emailRes = await sendPasswordResetCodeEmail({
+      to: cleanEmail,
+      employeeName: employee.name,
+      code,
+      expiresInMinutes: 15
+    });
+
+    if (!emailRes.success) {
+      return { success: false, error: 'تعذر إرسال كود التحقق عبر البريد: ' + (emailRes.error || 'يرجى مراجعة اتصال Resend') };
+    }
+
+    return { 
+      success: true, 
+      message: `تم إرسال كود التحقق بنجاح إلى البريد الإلكتروني (${cleanEmail})` 
+    };
+  } catch (err: any) {
+    console.error('requestPasswordResetCode error:', err);
+    return { success: false, error: err.message || 'حدث خطأ غير متوقع أثناء إرسال الكود' };
+  }
+}
+
+export async function verifyPasswordResetCode(data: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const cleanEmail = (data.email || '').trim().toLowerCase();
+    const cleanCode = (data.code || '').trim();
+    const newPwd = (data.newPassword || '').trim();
+
+    if (!cleanEmail || !cleanCode || !newPwd) {
+      return { success: false, error: 'جميع الحقول مطلوبة' };
+    }
+
+    if (newPwd.length < 6) {
+      return { success: false, error: 'كلمة المرور الجديدة يجب أن تكون 6 خانات على الأقل' };
+    }
+
+    const settingKey = `pwd_reset_${cleanEmail}`;
+    const record = await prisma.siteSettings.findUnique({
+      where: { key: settingKey }
+    });
+
+    if (!record || !record.value) {
+      return { success: false, error: 'لم يتم طلب كود لهذا البريد أو انتهت صلاحيته. يرجى طلب كود جديد' };
+    }
+
+    let parsed: { code: string; expiresAt: number; attempts: number };
+    try {
+      parsed = JSON.parse(record.value);
+    } catch {
+      return { success: false, error: 'بيانات الكود غير صالحة. يرجى طلب كود جديد' };
+    }
+
+    if (Date.now() > parsed.expiresAt) {
+      await prisma.siteSettings.delete({ where: { key: settingKey } }).catch(() => null);
+      return { success: false, error: 'انتهت صلاحية كود التحقق (أكثر من 15 دقيقة). يرجى طلب كود جديد' };
+    }
+
+    if (parsed.attempts >= 5) {
+      await prisma.siteSettings.delete({ where: { key: settingKey } }).catch(() => null);
+      return { success: false, error: 'تم تجاوز عدد المحاولات الخاطئة المسموح بها. يرجى طلب كود جديد' };
+    }
+
+    if (parsed.code !== cleanCode) {
+      parsed.attempts = (parsed.attempts || 0) + 1;
+      await prisma.siteSettings.update({
+        where: { key: settingKey },
+        data: { value: JSON.stringify(parsed) }
+      });
+      return { success: false, error: `كود التحقق غير صحيح. متبقي ${5 - parsed.attempts} محاولات` };
+    }
+
+    // Code is valid! Hash new password and update employee
+    const passwordHash = await hashPassword(newPwd);
+    const updatedEmp = await prisma.employee.update({
+      where: { email: cleanEmail },
+      data: {
+        passwordHash,
+        mustChangePassword: false
+      }
+    });
+
+    // Delete used reset code
+    await prisma.siteSettings.delete({ where: { key: settingKey } }).catch(() => null);
+
+    // Invalidate old sessions for this employee
+    await prisma.session.deleteMany({
+      where: { employeeId: updatedEmp.id }
+    }).catch(() => null);
+
+    try {
+      await prisma.auditLog.create({
+        data: {
+          employeeId: updatedEmp.id,
+          action: 'PASSWORD_RESET_VIA_EMAIL_OTP',
+          entityType: 'Employee',
+          entityId: updatedEmp.id,
+          details: 'Admin successfully reset password using Resend email OTP code'
+        }
+      });
+    } catch {}
+
+    return { success: true };
+  } catch (err: any) {
+    console.error('verifyPasswordResetCode error:', err);
+    return { success: false, error: err.message || 'فشل تحديث كلمة المرور' };
+  }
+}
+
