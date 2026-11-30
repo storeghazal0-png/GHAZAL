@@ -197,14 +197,12 @@ export default function AdminForgotPasswordPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@ghazal.jo أو storeghazal0@gmail.com"
+                    placeholder=""
                     className="w-full ps-10 pe-4 py-2.5 bg-zinc-800/80 border border-zinc-700 focus:border-[#E6007E] rounded-xl text-xs text-white font-mono outline-none transition"
                     dir="ltr"
+                    autoComplete="email"
                   />
                 </div>
-                <span className="text-[11px] text-zinc-500 block mt-1">
-                  💡 سيتم إرسال رمز الأمان المكوّن من 6 أرقام إلى هذا البريد فوراً.
-                </span>
               </div>
 
               <button

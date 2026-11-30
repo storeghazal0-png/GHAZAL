@@ -31,6 +31,7 @@ import {
 import { jodToFils } from '@/lib/money';
 import AdminReportsClient from '@/app/admin/reports/AdminReportsClient';
 import { ProductSalesAnalyticsResult } from '@/actions/product-reports';
+import { PrintingSettingsRecord } from '@/actions/admin-pos';
 import {
   DollarSign,
   ShoppingBag,
@@ -116,6 +117,7 @@ interface Props {
     vouchers: any[];
     productAnalytics?: ProductSalesAnalyticsResult;
   };
+  printingSettings?: PrintingSettingsRecord;
 }
 
 type TabType = 'cash_sales' | 'online_sales' | 'delivery' | 'cash_expenses' | 'invoices' | 'pnl' | 'reports';
@@ -156,7 +158,7 @@ const SETTLEMENT_TABS_LIST: { id: TabType; q: string; num: string; label: string
   { id: 'reports', q: 'reports', num: '7', label: 'التقارير المالية والتحليلات', icon: BarChart3 },
 ];
 
-export default function AdminSettlementsClient({ initialData, currentUserRole, initialQueryParam, reportsData }: Props) {
+export default function AdminSettlementsClient({ initialData, currentUserRole, initialQueryParam, reportsData, printingSettings }: Props) {
   const [data, setData] = useState(initialData);
 
   useEffect(() => {
@@ -1105,27 +1107,52 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
         @media print {
           @page {
             size: A4 portrait;
-            margin: 10mm 12mm;
+            margin: 8mm 10mm;
           }
-          body {
+          html, body {
             background-color: #ffffff !important;
             color: #000000 !important;
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
+          a, a:visited {
+            color: #000000 !important;
+            text-decoration: none !important;
+          }
+          /* Strip URL href display at bottom/after links */
+          a[href]:after {
+            content: none !important;
+          }
+          /* Ensure overflowing tables or responsive wrappers expand fully across the page */
+          .overflow-x-auto, .overflow-y-auto, .overflow-hidden {
+            overflow: visible !important;
+          }
+          thead {
+            display: table-header-group !important;
+          }
+          tr {
+            page-break-inside: avoid !important;
+          }
           .print-table {
             width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
             border-collapse: collapse !important;
             color: #000000 !important;
+            font-size: 11px !important;
           }
           .print-table th, .print-table td {
-            border: 1px solid #000000 !important;
+            border: 1px solid #333333 !important;
             color: #000000 !important;
-            padding: 6px 8px !important;
+            padding: 5px 6px !important;
             background: transparent !important;
+            word-break: break-word !important;
           }
           .print-table th {
-            background-color: #f3f4f6 !important;
+            background-color: #f1f5f9 !important;
             font-weight: 800 !important;
           }
         }
@@ -1166,7 +1193,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                 title="طباعة كشف مالي رسمي معتمد بصيغة A4 أبيض وأسود مع اللوجو"
               >
                 <Printer className="w-4 h-4 text-white" />
-                <span>طباعة الكشف الرسمي</span>
+                <span>طباعة الكشف الرسمي (A4)</span>
               </button>
             </div>
           </div>
@@ -1180,17 +1207,19 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
         <div className="hidden print:block border-b-2 border-black pb-4 text-black">
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-4">
-              <img
-                src="/logo.png"
-                alt="Ghazal Cosmetics Logo"
-                className="h-16 w-auto object-contain shrink-0"
-              />
+              {printingSettings?.showShopLogo !== false && (
+                <img
+                  src="/logo.png"
+                  alt="Ghazal Cosmetics Logo"
+                  className="h-16 w-auto object-contain shrink-0"
+                />
+              )}
               <div>
                 <h1 className="text-xl font-black text-black">
-                  محل غزل لمستحضرات التجميل والمكياج والعطور
+                  {printingSettings?.receiptHeader || 'محل غزل لمستحضرات التجميل والمكياج والعطور'}
                 </h1>
                 <p className="text-xs font-bold text-black mt-0.5">
-                  الفرع الرئيسي: محافظة البلقاء — لواء عين الباشا — السوق التجاري — هاتف: +962776299243
+                  الفرع الرئيسي: {printingSettings?.shopAddress || 'محافظة البلقاء — لواء عين الباشا — السوق التجاري'} — هاتف: <span dir="ltr">{printingSettings?.shopPhone || '+962776299243'}</span>
                 </p>
                 <p className="text-[11px] font-bold text-black mt-0.5">
                   السجل التجاري: 284192 / الرقم الضريبي: 0148921
@@ -1212,10 +1241,32 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
             <div>
               {activeTab === 'cash_sales' && `عدد الإيصالات: ${filteredCashSales.length} | الإجمالي: ${formatMoney(totalFilteredCashSalesFils)} د.أ`}
               {activeTab === 'online_sales' && `عدد الطلبيات: ${filteredOnlineOrders.length} | الإجمالي: ${formatMoney(totalFilteredOnlineSalesFils)} د.أ`}
-              {activeTab === 'delivery' && `عدد الطلبيات: ${filteredDeliveryOrders.length} | صافي التوريد: ${formatMoney(filteredDeliveryTotals.net)} د.أ`}
+              {activeTab === 'delivery' && `عدد الشحنات: ${filteredCourierBatches.length} | إجمالي الطلبات: ${filteredBatchTotals.ordersCount} | صافي التوريد: ${formatMoney(filteredBatchTotals.net)} د.أ`}
               {activeTab === 'cash_expenses' && `عدد السندات: ${filteredCashExpenses.length} | إجمالي المصروف: ${formatMoney(totalFilteredCashExpensesFils)} د.أ`}
               {activeTab === 'invoices' && `عدد الفواتير: ${filteredInvoices.length} | الإجمالي الصافي: ${formatMoney(totalFilteredInvoicesFils)} د.أ`}
+              {activeTab === 'pnl' && `إجمالي الإيرادات: ${formatMoney(data.pnlReport?.grossSalesFils || 0)} د.أ | صافي الربح التقديري: ${formatMoney(data.pnlReport?.netOperatingProfitFils || 0)} د.أ`}
+              {activeTab === 'reports' && `إجمالي المبيعات التحليلية: ${formatMoney(data.kpis.cashSalesTotalFils + data.kpis.onlineSalesTotalFils)} د.أ`}
             </div>
+          </div>
+        </div>
+
+        {/* OFFICIAL PRINT EXECUTIVE SUMMARY GRID */}
+        <div className="hidden print:grid print:grid-cols-4 print:gap-2 print:my-3 border border-black p-2 bg-neutral-50 text-black text-center text-xs">
+          <div className="border-r border-black/40 pr-2 first:border-r-0">
+            <span className="block text-[10px] text-zinc-600 font-bold">إجمالي مبيعات الكاش (POS)</span>
+            <span className="font-black text-xs font-mono">{formatMoney(data.kpis.cashSalesTotalFils)} د.أ</span>
+          </div>
+          <div className="border-r border-black/40 pr-2">
+            <span className="block text-[10px] text-zinc-600 font-bold">مبيعات المتجر الإلكتروني</span>
+            <span className="font-black text-xs font-mono">{formatMoney(data.kpis.onlineSalesTotalFils)} د.أ</span>
+          </div>
+          <div className="border-r border-black/40 pr-2">
+            <span className="block text-[10px] text-zinc-600 font-bold">مستحقات التوصيل المعلقة</span>
+            <span className="font-black text-xs font-mono">{formatMoney(data.kpis.deliveryReceivableFils)} د.أ</span>
+          </div>
+          <div className="border-r border-black/40 pr-2">
+            <span className="block text-[10px] text-zinc-600 font-bold">إجمالي المصروفات</span>
+            <span className="font-black text-xs font-mono">{formatMoney(data.kpis.cashExpensesTotalFils)} د.أ</span>
           </div>
         </div>
 
@@ -1455,17 +1506,6 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDrawerCountedInput(Number((drawerExpectedClosingCashFils / 1000).toFixed(3)));
-                      setIsCashDrawerModalOpen(true);
-                    }}
-                    className="bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition shadow-xs cursor-pointer active:scale-95"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>مطابقة صندوق الكاشير وإغلاق اليومية</span>
-                  </button>
                   <div className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5">
                     <span>إجمالي المبيعات المعروضة:</span>
                     <span className="font-mono font-black" dir="ltr">{formatMoney(totalFilteredCashSalesFils)} د.أ</span>
@@ -1727,409 +1767,8 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
               </Link>
             </div>
 
-            {/* SUB-VIEW NAVIGATION PILLS */}
-            <div className="print:hidden flex flex-wrap items-center gap-2 p-1.5 bg-slate-100 rounded-2xl border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setDeliverySubView('READY_ORDERS')}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                  deliverySubView === 'READY_ORDERS'
-                    ? 'bg-purple-600 text-white shadow-xs'
-                    : 'text-slate-700 hover:bg-white hover:text-slate-900'
-                }`}
-              >
-                <PackageCheck className="w-4 h-4" />
-                <span>الطلبات الجاهزة بانتظار التوصيل</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black font-mono ${
-                  deliverySubView === 'READY_ORDERS' ? 'bg-purple-700 text-white' : 'bg-purple-100 text-purple-800'
-                }`}>
-                  {preparedOrders.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDeliverySubView('BATCHES')}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                  deliverySubView === 'BATCHES'
-                    ? 'bg-[#E6007E] text-white shadow-xs'
-                    : 'text-slate-700 hover:bg-white hover:text-slate-900'
-                }`}
-              >
-                <Truck className="w-4 h-4" />
-                <span>طلبيات وشحنات شركة التوصيل (المجمعة)</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black font-mono ${
-                  deliverySubView === 'BATCHES' ? 'bg-pink-700 text-white' : 'bg-pink-100 text-[#E6007E]'
-                }`}>
-                  {courierBatches.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDeliverySubView('SETTLEMENTS')}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                  deliverySubView === 'SETTLEMENTS'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-700 hover:bg-white hover:text-slate-900'
-                }`}
-              >
-                <Landmark className="w-4 h-4" />
-                <span>كشف تسوية COD والتحصيلات</span>
-              </button>
-            </div>
-
-            {/* VIEW 1: الطلبات الجاهزة بانتظار التوصيل */}
-            {deliverySubView === 'READY_ORDERS' && (
-              <div className="space-y-4 animate-fade-in">
-                {/* Information Notice */}
-                <div className="bg-purple-50 border border-purple-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-purple-900 shadow-2xs">
-                  <div className="flex items-start gap-3">
-                    <span className="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 font-black flex items-center justify-center shrink-0 text-base">
-                      📦
-                    </span>
-                    <div>
-                      <h4 className="font-black text-purple-950 text-sm">
-                        الطلبات الجاهزة بانتظار استلام شركة التوصيل
-                      </h4>
-                      <p className="text-[11px] text-purple-800 font-medium mt-0.5 leading-relaxed">
-                        هذه الطلبات اكتمل تجهيزها بالمعرض. لتغيير حالتها، حددي طلباً أو أكثر ثم اضغطي <strong>(إنشاء طلبية توصيل)</strong> وأعطيها رقماً ليتم إسنادها وتغيير حالتها ومتابعتها مع المندوب.
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleOpenCreateBatchModal}
-                    disabled={selectedPreparedOrderIds.length === 0}
-                    className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-40 text-white font-black text-xs flex items-center justify-center gap-2 transition shadow-xs shrink-0 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Truck className="w-4 h-4" />
-                    <span>إنشاء طلبية توصيل ({selectedPreparedOrderIds.length})</span>
-                  </button>
-                </div>
-
-                {/* Prepared Orders Table */}
-                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
-                  <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={handleSelectAllPreparedOrders}
-                        className="flex items-center gap-2 font-bold text-slate-700 hover:text-purple-700 transition cursor-pointer"
-                      >
-                        {selectedPreparedOrderIds.length > 0 && selectedPreparedOrderIds.length === preparedOrders.length ? (
-                          <CheckSquare className="w-4 h-4 text-purple-600" />
-                        ) : (
-                          <Square className="w-4 h-4 text-slate-400" />
-                        )}
-                        <span>تحديد الكل ({preparedOrders.length})</span>
-                      </button>
-                      <span className="text-slate-300">|</span>
-                      <span className="font-bold text-slate-600">
-                        المحدد: <strong className="text-purple-700 font-mono font-black">{selectedPreparedOrderIds.length}</strong> طلبات
-                      </span>
-                    </div>
-
-                    <div className="text-slate-700 font-bold">
-                      إجمالي التحصيل المحدد: <span className="font-mono font-black text-purple-900">{formatMoney(preparedOrders.filter(o => selectedPreparedOrderIds.includes(o.orderId)).reduce((acc, o) => acc + o.codAmountFils, 0))} د.أ</span>
-                    </div>
-                  </div>
-
-                  {preparedOrders.length === 0 ? (
-                    <div className="text-center py-16 px-4">
-                      <PackageCheck className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                      <h4 className="font-black text-sm text-slate-800">لا توجد طلبات جاهزة بانتظار التوصيل حالياً</h4>
-                      <p className="text-xs text-slate-400 mt-1">عند تجهيز أي طلب في إدارة الطلبات سيظهر هنا فوراً لإنشاء طلبية شحن مجمعة.</p>
-                      <Link
-                        href="/admin/orders"
-                        className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition"
-                      >
-                        <span>الانتقال لإدارة وتجهيز الطلبات</span>
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                      </Link>
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-right text-xs">
-                        <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                          <tr>
-                            <th className="p-3 w-10 text-center">اختيار</th>
-                            <th className="p-3">رقم الطلب</th>
-                            <th className="p-3">اسم الزبونة والهاتف</th>
-                            <th className="p-3">المدينة والعنوان التفصيلي</th>
-                            <th className="p-3 text-center">مبلغ الـ COD</th>
-                            <th className="p-3 text-center">أجرة التوصيل</th>
-                            <th className="p-3 text-center">صافي التوريد</th>
-                            <th className="p-3 text-center">الحالة</th>
-                            <th className="p-3 text-center">الفاتورة</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {preparedOrders.map((ord) => {
-                            const isSelected = selectedPreparedOrderIds.includes(ord.orderId);
-                            return (
-                              <tr 
-                                key={ord.orderId} 
-                                onClick={() => handleToggleSelectPreparedOrder(ord.orderId)}
-                                className={`cursor-pointer transition-colors ${isSelected ? 'bg-purple-50/70' : 'hover:bg-slate-50'}`}
-                              >
-                                <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={() => handleToggleSelectPreparedOrder(ord.orderId)}
-                                    className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500 cursor-pointer"
-                                  />
-                                </td>
-                                <td className="p-3 font-mono font-black text-purple-900">
-                                  #{ord.orderNumber}
-                                </td>
-                                <td className="p-3">
-                                  <div className="font-bold text-slate-900">{ord.customerName}</div>
-                                  <div className="text-[11px] text-slate-500 font-mono" dir="ltr">{ord.customerPhone}</div>
-                                </td>
-                                <td className="p-3 text-slate-700 max-w-xs">
-                                  <span className="font-bold text-slate-900 block">{ord.city}</span>
-                                  <span className="text-[11px] text-slate-500 truncate block">{ord.address}</span>
-                                </td>
-                                <td className="p-3 text-center font-mono font-bold text-slate-900">
-                                  {formatMoney(ord.codAmountFils)} د.أ
-                                </td>
-                                <td className="p-3 text-center font-mono text-rose-600">
-                                  -{formatMoney(ord.deliveryFeeFils)} د.أ
-                                </td>
-                                <td className="p-3 text-center font-mono font-black text-emerald-700">
-                                  {formatMoney(ord.netSettlementFils)} د.أ
-                                </td>
-                                <td className="p-3 text-center">
-                                  <span className="px-2.5 py-1 rounded-lg text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200">
-                                    جاهز للتوصيل 📦
-                                  </span>
-                                </td>
-                                <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
-                                  <Link
-                                    href={`/ar/invoice/${ord.orderId}`}
-                                    target="_blank"
-                                    className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-500 hover:text-slate-900 inline-flex items-center"
-                                    title="عرض الفاتورة"
-                                  >
-                                    <Eye className="w-4 h-4" />
-                                  </Link>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* VIEW 2: سجل طلبيات وشحنات شركة التوصيل المجمعة */}
-            {deliverySubView === 'BATCHES' && (
-              <div className="space-y-4 animate-fade-in">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
-                  <div>
-                    <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
-                      <Truck className="w-4 h-4 text-[#E6007E]" />
-                      <span>سجل طلبيات وشحنات شركة التوصيل ({courierBatches.length} طلبية)</span>
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      تغيير حالة أي طلبية توصيل يؤدي تلقائياً إلى تحديث حالة جميع الطلبات المشمولة فيها.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDeliverySubView('READY_ORDERS')}
-                    className="px-3.5 py-2 rounded-xl bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 font-bold text-xs flex items-center gap-1.5 transition shrink-0 cursor-pointer"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    <span>إنشاء طلبية جديدة من الطلبات الجاهزة ({preparedOrders.length})</span>
-                  </button>
-                </div>
-
-                {courierBatches.length === 0 ? (
-                  <div className="text-center py-16 bg-white rounded-2xl border border-dashed border-slate-300">
-                    <Truck className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                    <h4 className="font-black text-sm text-slate-800">لا توجد طلبيات توصيل منشأة بعد</h4>
-                    <p className="text-xs text-slate-400 mt-1">انتقلي لتبويب "الطلبات الجاهزة" لتحديد الطلبات وإنشاء أول طلبية شحن.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {courierBatches.map((batch) => {
-                      const isExpanded = expandedBatchId === batch.id;
-                      return (
-                        <div
-                          key={batch.id}
-                          className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs transition hover:border-slate-300"
-                        >
-                          <div className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                            {/* Batch Info */}
-                            <div className="flex items-start gap-3">
-                              <span className="w-10 h-10 rounded-xl bg-pink-50 text-[#E6007E] font-black flex items-center justify-center shrink-0 text-sm">
-                                🚚
-                              </span>
-                              <div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-mono font-black text-sm text-slate-900 bg-slate-100 px-2.5 py-0.5 rounded-lg border border-slate-200">
-                                    #{batch.batchNumber}
-                                  </span>
-                                  <span className="font-bold text-xs text-slate-700">
-                                    {batch.courierName}
-                                  </span>
-                                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
-                                    batch.status === 'DELIVERED' 
-                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                      : batch.status === 'SETTLED'
-                                      ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                                      : batch.status === 'OUT_FOR_DELIVERY'
-                                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                                      : batch.status === 'CANCELLED'
-                                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                                      : 'bg-amber-100 text-amber-800 border border-amber-200'
-                                  }`}>
-                                    {batch.status === 'DELIVERED' ? 'تم تسليم جميع الطلبات ✓'
-                                      : batch.status === 'SETTLED' ? 'تمت التسوية وتوريد الكاش 💰'
-                                      : batch.status === 'OUT_FOR_DELIVERY' ? 'خرجت للتوصيل 🚚'
-                                      : batch.status === 'CANCELLED' ? 'ملغاة / مرتجعة ✗'
-                                      : 'جاهزة للتسليم 📦'}
-                                  </span>
-                                </div>
-
-                                <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-3 flex-wrap">
-                                  <span>تاريخ الإنشاء: {formatJordanDateTime(batch.createdAt)}</span>
-                                  {batch.notes && <span>• ملاحظات: {batch.notes}</span>}
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Batch Financials */}
-                            <div className="flex items-center gap-3 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100 shrink-0">
-                              <div>
-                                <span className="text-[10px] text-slate-400 block font-bold">الطلبات المشمولة</span>
-                                <span className="font-black text-slate-900 font-mono text-center block">{batch.orders.length}</span>
-                              </div>
-                              <div className="w-px h-6 bg-slate-200" />
-                              <div>
-                                <span className="text-[10px] text-slate-400 block font-bold">COD المطلوب</span>
-                                <span className="font-black text-slate-900 font-mono">{formatMoney(batch.totalCodFils)} د.أ</span>
-                              </div>
-                              <div className="w-px h-6 bg-slate-200" />
-                              <div>
-                                <span className="text-[10px] text-slate-400 block font-bold">صافي التوريد</span>
-                                <span className="font-black text-emerald-700 font-mono">{formatMoney(batch.netSettlementFils)} د.أ</span>
-                              </div>
-                            </div>
-
-                            {/* Status Change Control (THE CORE FEATURE) */}
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="flex flex-col">
-                                <label className="text-[10px] font-bold text-slate-400 mb-1">
-                                  تغيير حالة الطلبية (يغير حالة كل طلباتها):
-                                </label>
-                                <select
-                                  value={batch.status}
-                                  disabled={batchLoading}
-                                  onChange={(e) => handleChangeBatchStatus(batch.id, e.target.value as any)}
-                                  className="bg-white border-2 border-slate-300 hover:border-[#E6007E] rounded-xl px-3 py-1.5 text-xs font-black text-slate-800 outline-none transition cursor-pointer"
-                                >
-                                  <option value="PREPARED">📦 تم التجهيز بانتظار الاستلام</option>
-                                  <option value="OUT_FOR_DELIVERY">🚚 خروج للتوصيل (مع المندوب)</option>
-                                  <option value="DELIVERED">✓ تم تسليم الطلبات للزبائن</option>
-                                  <option value="SETTLED" disabled={batch.status !== 'DELIVERED'}>
-                                    💰 تمت التسوية وتوريد الكاش {batch.status !== 'DELIVERED' ? '(متاح بعد اكتمال التوصيل فقط)' : ''}
-                                  </option>
-                                  <option value="CANCELLED">✗ إلغاء أو إرجاع الشحنة</option>
-                                </select>
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => setExpandedBatchId(isExpanded ? null : batch.id)}
-                                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 transition mt-4 cursor-pointer"
-                                title={isExpanded ? 'إخفاء التفاصيل' : 'عرض تفاصيل الطلبات'}
-                              >
-                                {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Expanded Orders Table */}
-                          {isExpanded && (
-                            <div className="bg-slate-50/70 p-4 border-t border-slate-200 animate-fade-in">
-                              <h5 className="font-black text-xs text-slate-800 mb-2.5 flex items-center gap-1.5">
-                                <Package className="w-3.5 h-3.5 text-slate-600" />
-                                <span>الطلبات المشمولة داخل طلبية الشحن #{batch.batchNumber}:</span>
-                              </h5>
-                              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                                <table className="w-full text-right text-xs">
-                                  <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
-                                    <tr>
-                                      <th className="p-2.5">رقم الطلب</th>
-                                      <th className="p-2.5">اسم الزبونة ورقم الهاتف</th>
-                                      <th className="p-2.5">المدينة والعنوان</th>
-                                      <th className="p-2.5 text-center">المبلغ COD</th>
-                                      <th className="p-2.5 text-center">أجرة التوصيل</th>
-                                      <th className="p-2.5 text-center">حالة الطلب الفردية</th>
-                                      <th className="p-2.5 text-center">الفاتورة</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100">
-                                    {batch.orders.map((bo) => (
-                                      <tr key={bo.orderId} className="hover:bg-slate-50/80">
-                                        <td className="p-2.5 font-mono font-bold text-slate-900">
-                                          #{bo.orderNumber}
-                                        </td>
-                                        <td className="p-2.5">
-                                          <div className="font-bold text-slate-800">{bo.customerName}</div>
-                                          <div className="text-[10px] text-slate-500 font-mono" dir="ltr">{bo.customerPhone}</div>
-                                        </td>
-                                        <td className="p-2.5 text-slate-600 text-[11px]">
-                                          <span className="font-bold text-slate-800">{bo.city}</span>
-                                          {bo.address && <span className="block text-slate-400 truncate max-w-xs">{bo.address}</span>}
-                                        </td>
-                                        <td className="p-2.5 text-center font-mono font-bold text-slate-900">
-                                          {formatMoney(bo.codAmountFils)} د.أ
-                                        </td>
-                                        <td className="p-2.5 text-center font-mono text-rose-600">
-                                          -{formatMoney(bo.deliveryFeeFils)} د.أ
-                                        </td>
-                                        <td className="p-2.5 text-center">
-                                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                                            {bo.status === 'SHIPPED' ? 'مع التوصيل' : bo.status === 'DELIVERED' ? 'مكتمل' : bo.status === 'CANCELLED' ? 'ملغي' : bo.status}
-                                          </span>
-                                        </td>
-                                        <td className="p-2.5 text-center">
-                                          <Link
-                                            href={`/ar/invoice/${bo.orderId}`}
-                                            target="_blank"
-                                            className="p-1 hover:bg-slate-100 rounded text-slate-500 hover:text-slate-900 inline-flex items-center"
-                                            title="عرض الفاتورة"
-                                          >
-                                            <Eye className="w-3.5 h-3.5" />
-                                          </Link>
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* VIEW 3: كشف تسوية شركة التوصيل والتحصيلات المالية */}
-            {deliverySubView === 'SETTLEMENTS' && (
-              <div className="space-y-6 animate-fade-in">
+            {/* كشف تسوية COD والتحصيلات */}
+            <div className="space-y-6 animate-fade-in">
                 <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4 print:border-black">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2 print:border-black">
                     <div>
@@ -2633,7 +2272,6 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
               </div>
             </div>
           </div>
-        )}
       </div>
     )}
 
@@ -3268,14 +2906,6 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                                 <span>فاتورة رسمية 📄</span>
                               </Link>
                             )}
-                            <Link
-                              href={`/admin/orders/${inv.id || inv.number}`}
-                              className="px-2.5 py-1.5 bg-pink-50 hover:bg-[#E6007E] text-[#E6007E] hover:text-white border border-pink-200 font-bold rounded-xl text-xs transition inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                              title="تعديل بيانات وأصناف الفاتورة"
-                            >
-                              <FileEdit className="w-3.5 h-3.5" />
-                              <span>تعديل الفاتورة ✏️</span>
-                            </Link>
                           </div>
                         </td>
                       </tr>
@@ -3554,7 +3184,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
               </div>
 
               {/* Official Header for Print & Audit */}
-              <div className="border-b-2 border-slate-900 pb-6 space-y-4">
+              <div className="print:hidden border-b-2 border-slate-900 pb-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
                     <div className="w-16 h-16 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-2xs flex items-center justify-center shrink-0">
@@ -3933,24 +3563,6 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
             />
           </div>
         )}
-
-        {/* OFFICIAL PRINT FOOTER & AUDIT SIGNATURES */}
-        <div className="hidden print:grid print:grid-cols-3 print:gap-8 print:mt-12 print:pt-6 border-t-2 border-black text-center text-xs font-black text-black">
-          <div>
-            <p className="mb-10">إعداد وتدقيق المحاسب</p>
-            <p className="border-t border-dotted border-black pt-1">التوقيع: .....................</p>
-          </div>
-          <div>
-            <p className="mb-4">الختم الرسمي للمحل</p>
-            <div className="w-16 h-16 border-2 border-dashed border-black rounded-full mx-auto flex items-center justify-center text-[10px] text-black font-mono">
-              ختم غزل
-            </div>
-          </div>
-          <div>
-            <p className="mb-10">اعتماد الإدارة العامة</p>
-            <p className="border-t border-dotted border-black pt-1">التوقيع: .....................</p>
-          </div>
-        </div>
       </main>
 
       {/* THERMAL RECEIPT / INVOICE PREVIEW MODAL */}
@@ -3970,10 +3582,12 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
             <div className="p-6 bg-slate-100 flex justify-center">
               <div className="w-full max-w-[340px] bg-white border border-slate-300 p-5 rounded-2xl shadow-md font-mono text-[11px] text-slate-900 space-y-2 select-text">
                 <div className="text-center space-y-1">
-                  <img src="/logo.png" alt="GHAZAL" className="h-10 mx-auto object-contain mb-1" />
-                  <h2 className="font-black text-sm tracking-wider">محل غزل للمكياج والتجميل</h2>
-                  <p className="text-[10px] text-slate-600 font-bold">عمان - لواء عين الباشا (السوق التجاري)</p>
-                  <p className="text-[10px] text-slate-600 font-bold">هاتف: +962776299243</p>
+                  {printingSettings?.showShopLogo !== false && (
+                    <img src="/logo.png" alt="GHAZAL" className="h-10 mx-auto object-contain mb-1" />
+                  )}
+                  <h2 className="font-black text-sm tracking-wider">{printingSettings?.receiptHeader || 'محل غزل للمكياج والتجميل'}</h2>
+                  <p className="text-[10px] text-slate-600 font-bold">{printingSettings?.shopAddress || 'عين الباشا - شارع القدس'}</p>
+                  <p className="text-[10px] text-slate-600 font-bold">هاتف: <span dir="ltr">{printingSettings?.shopPhone || '+962776299243'}</span></p>
                 </div>
 
                 <div className="border-t border-b border-dashed border-slate-400 py-2 space-y-1 text-[10px]">
@@ -4025,9 +3639,15 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                   </div>
                 </div>
 
-                <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[9px] text-slate-500">
-                  <p className="font-bold text-slate-700">شكراً لتسوقكم من محل غزل ❤️</p>
-                  <p className="mt-0.5">البضاعة المباعة ترد وتستبدل حسب الشروط الصحية للمحل</p>
+                <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[9px] text-slate-600 space-y-1">
+                  {(printingSettings?.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.')
+                    .split('\n')
+                    .filter(Boolean)
+                    .map((line: string, idx: number) => (
+                      <p key={idx} className={idx === 0 ? "font-bold text-slate-800 text-[10px]" : "text-slate-600 leading-tight"}>
+                        {line}
+                      </p>
+                    ))}
                 </div>
               </div>
             </div>
@@ -4040,14 +3660,6 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                 <Printer className="w-4 h-4" />
                 <span>طباعة الفاتورة</span>
               </button>
-              <Link
-                href={`/admin/orders/${selectedReceipt.id || selectedReceipt.orderId || selectedReceipt.invoiceNumber || selectedReceipt.reference}`}
-                className="py-2.5 px-3.5 bg-slate-900 hover:bg-black text-white rounded-xl font-bold flex items-center justify-center gap-1.5 transition cursor-pointer text-xs"
-                title="تعديل أصناف وبيانات هذه الفاتورة في لوحة الإدارة"
-              >
-                <FileEdit className="w-3.5 h-3.5 text-pink-400" />
-                <span>تعديل الفاتورة ✏️</span>
-              </Link>
               <button
                 onClick={() => setSelectedReceipt(null)}
                 className="py-2.5 px-3.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl font-bold transition cursor-pointer text-xs"

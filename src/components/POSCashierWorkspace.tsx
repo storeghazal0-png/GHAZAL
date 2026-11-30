@@ -284,28 +284,38 @@ export function POSCashierWorkspace({
   const returnQueryInputRef = useRef<HTMLInputElement>(null);
   const lastScanRef = useRef<{ code: string; timestamp: number }>({ code: '', timestamp: 0 });
 
-  const [printingSettings, setPrintingSettings] = useState<{
-    receiptPaperWidth: '80mm' | '58mm';
-    showShopLogo: boolean;
-    receiptHeader: string;
-    receiptFooter: string;
-    showBarcodeOnReceipt: boolean;
-  }>(() => {
+  const [printingSettings, setPrintingSettings] = useState<PrintingSettingsRecord>(() => {
     if (initialPrintingSettings) {
       return {
         receiptPaperWidth: initialPrintingSettings.receiptPaperWidth || '80mm',
         showShopLogo: initialPrintingSettings.showShopLogo !== false,
         receiptHeader: initialPrintingSettings.receiptHeader || 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
+        shopSubtitle: initialPrintingSettings.shopSubtitle || 'غزل لمستحضرات التجميل والعناية الشخصية',
+        shopAddress: initialPrintingSettings.shopAddress || 'عين الباشا - شارع القدس',
+        shopPhone: initialPrintingSettings.shopPhone || '+962776299243',
         receiptFooter: initialPrintingSettings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.',
-        showBarcodeOnReceipt: initialPrintingSettings.showBarcodeOnReceipt !== false
+        showBarcodeOnReceipt: initialPrintingSettings.showBarcodeOnReceipt !== false,
+        labelPaperSize: initialPrintingSettings.labelPaperSize || '50x30mm',
+        labelShowPrice: initialPrintingSettings.labelShowPrice !== false,
+        labelShowShade: initialPrintingSettings.labelShowShade !== false,
+        labelShowBrand: initialPrintingSettings.labelShowBrand !== false,
+        autoPrintReceipt: initialPrintingSettings.autoPrintReceipt !== false
       };
     }
     return {
       receiptPaperWidth: '80mm',
       showShopLogo: true,
       receiptHeader: 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
+      shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',
+      shopAddress: 'عين الباشا - شارع القدس',
+      shopPhone: '+962776299243',
       receiptFooter: 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.',
-      showBarcodeOnReceipt: true
+      showBarcodeOnReceipt: true,
+      labelPaperSize: '50x30mm',
+      labelShowPrice: true,
+      labelShowShade: true,
+      labelShowBrand: true,
+      autoPrintReceipt: true
     };
   });
 
@@ -3773,8 +3783,8 @@ export function POSCashierWorkspace({
                   />
                 )}
                 <h2 className="font-bold text-sm tracking-wider">{printingSettings.receiptHeader || 'محل غزل للمكياج والعناية'}</h2>
-                <p className="text-[10px] text-zinc-600">{(printingSettings as any).shopAddress || 'عين الباشا - شارع القدس'}</p>
-                <p className="text-[10px] text-zinc-600">هاتف: <span dir="ltr">{(printingSettings as any).shopPhone || '+962776299243'}</span></p>
+                <p className="text-[10px] text-zinc-600">{printingSettings.shopAddress || 'عين الباشا - شارع القدس'}</p>
+                <p className="text-[10px] text-zinc-600">هاتف: <span dir="ltr">{printingSettings.shopPhone || '+962776299243'}</span></p>
               </div>
 
               {/* Invoice Meta */}
@@ -3889,10 +3899,16 @@ export function POSCashierWorkspace({
                 </div>
               </div>
 
-              {/* Store Policy */}
-              <div className="border-t border-dashed border-zinc-300 pt-2 text-center text-[9px] text-zinc-500 space-y-0.5">
-                <p className="font-bold text-zinc-700">{printingSettings.receiptFooter ? printingSettings.receiptFooter.split('\n')[0] : 'شكراً لتسوقكم من محل غزل ❤️'}</p>
-                <p>{printingSettings.receiptFooter && printingSettings.receiptFooter.includes('\n') ? printingSettings.receiptFooter.split('\n').slice(1).join(' ') : 'البضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.'}</p>
+              {/* Store Policy & Dynamic Receipt Footer */}
+              <div className="border-t border-dashed border-zinc-300 pt-2 text-center text-[9px] text-zinc-600 space-y-1">
+                {(printingSettings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.')
+                  .split('\n')
+                  .filter(Boolean)
+                  .map((line, idx) => (
+                    <p key={idx} className={idx === 0 ? "font-bold text-zinc-800 text-[10px]" : "text-zinc-600 leading-tight"}>
+                      {line}
+                    </p>
+                  ))}
               </div>
 
               {/* Scannable Invoice Barcode for Return & Exchange (Code 128) */}
