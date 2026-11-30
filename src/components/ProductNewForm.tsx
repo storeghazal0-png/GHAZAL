@@ -259,6 +259,33 @@ export function ProductNewForm({
     setVariants(prev => prev.map((v, i) => i === index ? { ...v, [field]: value } : v));
   };
 
+  const adjustVariantPrice = (index: number, delta: number) => {
+    setVariants(prev => prev.map((v, i) => {
+      if (i !== index) return v;
+      const current = parseFloat(v.price) || 0;
+      const next = Math.max(0, current + delta);
+      return { ...v, price: next.toFixed(3) };
+    }));
+  };
+
+  const adjustVariantCostPrice = (index: number, delta: number) => {
+    setVariants(prev => prev.map((v, i) => {
+      if (i !== index) return v;
+      const current = parseFloat(v.costPrice || '0') || 0;
+      const next = Math.max(0, current + delta);
+      return { ...v, costPrice: next.toFixed(3) };
+    }));
+  };
+
+  const setAutoCostPrice = (index: number) => {
+    setVariants(prev => prev.map((v, i) => {
+      if (i !== index) return v;
+      const priceVal = parseFloat(v.price) || 0;
+      const costVal = priceVal * 0.55;
+      return { ...v, costPrice: costVal.toFixed(3) };
+    }));
+  };
+
   const handleVariantImageUpload = async (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -804,10 +831,10 @@ export function ProductNewForm({
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
                           <label className="text-sm font-black text-zinc-900 flex items-center gap-1.5 cursor-pointer">
                             <span className="w-2.5 h-2.5 rounded-full bg-[#E6007E]"></span>
-                            سعر البيع للزبون (د.أ) *
+                            سعر البيع الحالي *
                           </label>
                           <span className="self-start sm:self-auto whitespace-nowrap text-xs font-bold text-[#E6007E] bg-pink-50 px-2.5 py-1 rounded-lg border border-pink-100 font-mono">
-                            = {v.price ? parseFloat(v.price).toFixed(3) : '5.000'} د.أ
+                            = {v.price && !isNaN(parseFloat(v.price)) ? parseFloat(v.price).toFixed(3) : '0.000'} د.أ
                           </span>
                         </div>
                         <div className="relative flex items-center mt-1.5">
@@ -816,17 +843,81 @@ export function ProductNewForm({
                             inputMode="decimal"
                             autoComplete="off"
                             value={v.price}
+                            onFocus={e => e.target.select()}
                             onChange={e => updateVariant(i, 'price', sanitizePriceInput(e.target.value))}
+                            onKeyDown={e => {
+                              if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                adjustVariantPrice(i, e.shiftKey ? 1.0 : 0.25);
+                              } else if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                adjustVariantPrice(i, e.shiftKey ? -1.0 : -0.25);
+                              } else if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if (v.price && !isNaN(parseFloat(v.price))) {
+                                  updateVariant(i, 'price', parseFloat(v.price).toFixed(3));
+                                }
+                                (e.target as HTMLElement).blur();
+                              }
+                            }}
+                            onBlur={() => {
+                              if (v.price && !isNaN(parseFloat(v.price))) {
+                                updateVariant(i, 'price', parseFloat(v.price).toFixed(3));
+                              }
+                            }}
                             required
                             placeholder="5.000"
-                            className="w-full h-12 px-3.5 pl-14 bg-zinc-50/50 hover:bg-white focus:bg-white border-2 border-zinc-300 focus:border-[#E6007E] rounded-xl text-lg font-black font-mono text-zinc-900 outline-none transition-all placeholder:text-zinc-400 placeholder:font-normal"
+                            className="w-full h-12 px-3.5 pe-20 bg-zinc-50/50 hover:bg-white focus:bg-white border-2 border-zinc-300 focus:border-[#E6007E] rounded-xl text-lg font-black font-mono text-zinc-900 outline-none transition-all placeholder:text-zinc-400 placeholder:font-normal"
                             dir="ltr"
                           />
-                          <div className="absolute left-3 flex items-center pointer-events-none select-none">
-                            <span className="text-xs font-black text-zinc-600 bg-zinc-200/80 px-2.5 py-1 rounded-md font-sans">
+                          <div className="absolute inset-y-0 end-3 flex items-center gap-1.5">
+                            {v.price && (
+                              <button
+                                type="button"
+                                onClick={() => updateVariant(i, 'price', '')}
+                                title="مسح الرقم للكتابة من جديد"
+                                className="w-6 h-6 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-700 flex items-center justify-center text-xs font-black cursor-pointer transition"
+                              >
+                                ✕
+                              </button>
+                            )}
+                            <span className="text-xs font-black text-zinc-600 bg-zinc-200/80 px-2 py-1 rounded-md font-sans pointer-events-none select-none">
                               د.أ
                             </span>
                           </div>
+                        </div>
+
+                        {/* Quick increment buttons */}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                          <span className="text-[10px] text-zinc-400 font-bold">إضافة سريعة:</span>
+                          <button
+                            type="button"
+                            onClick={() => adjustVariantPrice(i, 0.25)}
+                            className="px-2 py-0.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#E6007E] text-[11px] font-black border border-pink-200 font-mono transition cursor-pointer"
+                          >
+                            +0.250
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => adjustVariantPrice(i, 0.5)}
+                            className="px-2 py-0.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#E6007E] text-[11px] font-black border border-pink-200 font-mono transition cursor-pointer"
+                          >
+                            +0.500
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => adjustVariantPrice(i, 1.0)}
+                            className="px-2 py-0.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#E6007E] text-[11px] font-black border border-pink-200 font-mono transition cursor-pointer"
+                          >
+                            +1.000
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => adjustVariantPrice(i, -0.25)}
+                            className="px-2 py-0.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[11px] font-black border border-zinc-300 font-mono transition cursor-pointer"
+                          >
+                            -0.250
+                          </button>
                         </div>
                       </div>
                       <span className="text-xs font-bold text-zinc-500 mt-2 block">سعر الجمهور المعتمد للبيع</span>
@@ -838,10 +929,10 @@ export function ProductNewForm({
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
                           <label className="text-sm font-black text-amber-900 flex items-center gap-1.5 cursor-pointer">
                             <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                            سعر التكلفة علينا (د.أ)
+                            سعر التكلفة علينا
                           </label>
                           <span className="self-start sm:self-auto whitespace-nowrap text-xs font-bold text-amber-800 bg-amber-100/80 px-2.5 py-1 rounded-lg border border-amber-300 font-mono">
-                            = {(v.costPrice ? parseFloat(v.costPrice) : (parseFloat(v.price || '0') * 0.55)).toFixed(3)} د.أ
+                            = {v.costPrice && !isNaN(parseFloat(v.costPrice)) ? parseFloat(v.costPrice).toFixed(3) : (v.price && !isNaN(parseFloat(v.price)) ? (parseFloat(v.price) * 0.55).toFixed(3) : '0.000')} د.أ
                           </span>
                         </div>
                         <div className="relative flex items-center mt-1.5">
@@ -850,21 +941,85 @@ export function ProductNewForm({
                             inputMode="decimal"
                             autoComplete="off"
                             value={v.costPrice ?? ''}
+                            onFocus={e => e.target.select()}
                             onChange={e => updateVariant(i, 'costPrice', sanitizePriceInput(e.target.value))}
+                            onKeyDown={e => {
+                              if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                adjustVariantCostPrice(i, e.shiftKey ? 1.0 : 0.25);
+                              } else if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                adjustVariantCostPrice(i, e.shiftKey ? -1.0 : -0.25);
+                              } else if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if (v.costPrice && !isNaN(parseFloat(v.costPrice))) {
+                                  updateVariant(i, 'costPrice', parseFloat(v.costPrice).toFixed(3));
+                                }
+                                (e.target as HTMLElement).blur();
+                              }
+                            }}
+                            onBlur={() => {
+                              if (v.costPrice && !isNaN(parseFloat(v.costPrice))) {
+                                updateVariant(i, 'costPrice', parseFloat(v.costPrice).toFixed(3));
+                              }
+                            }}
                             placeholder={v.price ? (parseFloat(v.price) * 0.55).toFixed(3) : '2.750'}
-                            className="w-full h-12 px-3.5 pl-14 bg-white border-2 border-amber-300 focus:border-amber-600 rounded-xl text-lg font-black font-mono text-amber-950 outline-none transition-all placeholder:text-amber-400/60 placeholder:font-normal"
+                            className="w-full h-12 px-3.5 pe-20 bg-white border-2 border-amber-300 focus:border-amber-600 rounded-xl text-lg font-black font-mono text-amber-950 outline-none transition-all placeholder:text-amber-400/60 placeholder:font-normal"
                             dir="ltr"
                           />
-                          <div className="absolute left-3 flex items-center pointer-events-none select-none">
-                            <span className="text-xs font-black text-amber-800 bg-amber-200/70 px-2 py-1 rounded-md font-sans">
+                          <div className="absolute inset-y-0 end-3 flex items-center gap-1.5">
+                            {v.costPrice && (
+                              <button
+                                type="button"
+                                onClick={() => updateVariant(i, 'costPrice', '')}
+                                title="مسح الرقم للكتابة من جديد"
+                                className="w-6 h-6 rounded-full bg-amber-200 hover:bg-amber-300 text-amber-900 flex items-center justify-center text-xs font-black cursor-pointer transition"
+                              >
+                                ✕
+                              </button>
+                            )}
+                            <span className="text-xs font-black text-amber-800 bg-amber-200/70 px-2 py-1 rounded-md font-sans pointer-events-none select-none">
                               د.أ
                             </span>
                           </div>
                         </div>
+
+                        {/* Quick Cost Helpers: Auto 55% + increments */}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setAutoCostPrice(i)}
+                            className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-black border border-amber-300 transition cursor-pointer"
+                            title="حساب 55% تلقائياً من سعر البيع"
+                          >
+                            ⚡ حساب 55% تلقائياً
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => adjustVariantCostPrice(i, 0.25)}
+                            className="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-800 text-[11px] font-black border border-amber-300 font-mono transition cursor-pointer"
+                          >
+                            +0.250
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => adjustVariantCostPrice(i, 0.5)}
+                            className="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-800 text-[11px] font-black border border-amber-300 font-mono transition cursor-pointer"
+                          >
+                            +0.500
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => adjustVariantCostPrice(i, -0.25)}
+                            className="px-2 py-0.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[11px] font-black border border-zinc-300 font-mono transition cursor-pointer"
+                          >
+                            -0.250
+                          </button>
+                        </div>
                       </div>
                       <span className="text-xs font-bold text-amber-800 block mt-2">
                         {v.price && v.costPrice && parseFloat(v.price) > parseFloat(v.costPrice) ? (
-                          `هامش ربح تقريبي: +${(parseFloat(v.price) - parseFloat(v.costPrice)).toFixed(3)} د.أ للقطعة`
+                          `هامش ربح تقريبي: +${(parseFloat(v.price) - parseFloat(v.costPrice)).toFixed(3)} د.أ للقطعة (${Math.round(((parseFloat(v.price) - parseFloat(v.costPrice)) / parseFloat(v.price)) * 100)}%)`
                         ) : (
                           'تكلفة الشراء والتوريد للقطعة'
                         )}

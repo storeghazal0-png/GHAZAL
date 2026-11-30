@@ -21,6 +21,7 @@ import {
   OfflineSaleItem 
 } from '@/lib/pos-offline-db';
 import { BarcodeSvg } from '@/components/BarcodeSvg';
+import { sanitizePriceInput } from '@/lib/money';
 import { 
   processPOSCheckout, 
   getPendingCreditSales, 
@@ -3637,33 +3638,157 @@ export function POSCashierWorkspace({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-700 mb-1">سعر التكلفة (د.أ)</label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0"
-                    value={newPosCostPrice}
-                    onChange={(e) => setNewPosCostPrice(e.target.value)}
-                    placeholder="0.000"
-                    className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold text-zinc-800 focus:border-black focus:ring-1 focus:ring-black outline-none font-mono"
-                    dir="ltr"
-                  />
-                  <span className="text-[10px] text-zinc-400">تكلفة القطعة</span>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-zinc-700">سعر التكلفة (د.أ)</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const p = parseFloat(newPosPrice) || 0;
+                        setNewPosCostPrice((p * 0.55).toFixed(3));
+                      }}
+                      className="text-[10px] text-amber-700 hover:text-amber-900 font-bold cursor-pointer"
+                      title="حساب 55% تلقائياً"
+                    >
+                      ⚡ 55% تلقائي
+                    </button>
+                  </div>
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={newPosCostPrice}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setNewPosCostPrice(sanitizePriceInput(e.target.value))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          const cur = parseFloat(newPosCostPrice) || 0;
+                          setNewPosCostPrice(Math.max(0, cur + (e.shiftKey ? 1.0 : 0.25)).toFixed(3));
+                        } else if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          const cur = parseFloat(newPosCostPrice) || 0;
+                          setNewPosCostPrice(Math.max(0, cur - (e.shiftKey ? 1.0 : 0.25)).toFixed(3));
+                        }
+                      }}
+                      placeholder="0.000"
+                      className="w-full border border-zinc-300 rounded-xl px-3 pe-12 py-2 text-xs font-bold text-zinc-800 focus:border-black focus:ring-1 focus:ring-black outline-none font-mono"
+                      dir="ltr"
+                    />
+                    <div className="absolute inset-y-0 end-2 flex items-center gap-1">
+                      {newPosCostPrice && (
+                        <button
+                          type="button"
+                          onClick={() => setNewPosCostPrice('')}
+                          title="مسح الرقم"
+                          className="w-4 h-4 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-700 flex items-center justify-center text-[10px] font-black cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      )}
+                      <span className="text-[10px] text-zinc-500 font-bold pointer-events-none">د.أ</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 mt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = parseFloat(newPosCostPrice) || 0;
+                        setNewPosCostPrice(Math.max(0, cur + 0.25).toFixed(3));
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-[10px] font-mono font-bold text-zinc-700 border border-zinc-200 cursor-pointer"
+                    >
+                      +0.25
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = parseFloat(newPosCostPrice) || 0;
+                        setNewPosCostPrice(Math.max(0, cur + 0.50).toFixed(3));
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-[10px] font-mono font-bold text-zinc-700 border border-zinc-200 cursor-pointer"
+                    >
+                      +0.50
+                    </button>
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-zinc-700 mb-1">سعر البيع الحالي (د.أ) *</label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0.05"
-                    required
-                    value={newPosPrice}
-                    onChange={(e) => setNewPosPrice(e.target.value)}
-                    placeholder="1.000"
-                    className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold text-black focus:border-black focus:ring-1 focus:ring-black outline-none font-mono"
-                    dir="ltr"
-                  />
-                  <span className="text-[10px] text-zinc-500">المطلوب سداده</span>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-zinc-700">سعر البيع الحالي (د.أ) *</label>
+                    <span className="text-[10px] text-[#E6007E] font-bold font-mono">
+                      = {newPosPrice && !isNaN(parseFloat(newPosPrice)) ? parseFloat(newPosPrice).toFixed(3) : '0.000'}
+                    </span>
+                  </div>
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      required
+                      value={newPosPrice}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setNewPosPrice(sanitizePriceInput(e.target.value))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          const cur = parseFloat(newPosPrice) || 0;
+                          setNewPosPrice(Math.max(0, cur + (e.shiftKey ? 1.0 : 0.25)).toFixed(3));
+                        } else if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          const cur = parseFloat(newPosPrice) || 0;
+                          setNewPosPrice(Math.max(0, cur - (e.shiftKey ? 1.0 : 0.25)).toFixed(3));
+                        }
+                      }}
+                      placeholder="1.000"
+                      className="w-full border border-zinc-300 rounded-xl px-3 pe-12 py-2 text-xs font-bold text-black focus:border-[#E6007E] focus:ring-1 focus:ring-[#E6007E] outline-none font-mono"
+                      dir="ltr"
+                    />
+                    <div className="absolute inset-y-0 end-2 flex items-center gap-1">
+                      {newPosPrice && (
+                        <button
+                          type="button"
+                          onClick={() => setNewPosPrice('')}
+                          title="مسح الرقم"
+                          className="w-4 h-4 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-700 flex items-center justify-center text-[10px] font-black cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      )}
+                      <span className="text-[10px] text-zinc-500 font-bold pointer-events-none">د.أ</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 mt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = parseFloat(newPosPrice) || 0;
+                        setNewPosPrice(Math.max(0, cur + 0.25).toFixed(3));
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-pink-50 hover:bg-pink-100 text-[10px] font-mono font-bold text-[#E6007E] border border-pink-200 cursor-pointer"
+                    >
+                      +0.25
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = parseFloat(newPosPrice) || 0;
+                        setNewPosPrice(Math.max(0, cur + 0.50).toFixed(3));
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-pink-50 hover:bg-pink-100 text-[10px] font-mono font-bold text-[#E6007E] border border-pink-200 cursor-pointer"
+                    >
+                      +0.50
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = parseFloat(newPosPrice) || 0;
+                        setNewPosPrice(Math.max(0, cur + 1.0).toFixed(3));
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-pink-50 hover:bg-pink-100 text-[10px] font-mono font-bold text-[#E6007E] border border-pink-200 cursor-pointer"
+                    >
+                      +1.00
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-rose-700 mb-1">السعر قبل الخصم (د.أ)</label>

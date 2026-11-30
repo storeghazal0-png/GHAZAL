@@ -24,6 +24,21 @@ interface CosmeticVariant {
   isActive: boolean;
 }
 
+interface FormVariant {
+  id?: string;
+  size: string;
+  shade?: string;
+  colorName?: string;
+  colorHex?: string;
+  imageUrl?: string;
+  barcode?: string;
+  sku: string;
+  price: string;
+  costPrice?: string;
+  compareAt?: string;
+  isActive: boolean;
+}
+
 type ProductVariantType = 'SHADE' | 'SCENT' | 'SIZE' | 'NONE';
 
 interface Category {
@@ -127,7 +142,58 @@ export function ProductEditForm({
   };
 
   const [variantType, setVariantType] = useState<'SHADE' | 'SCENT' | 'SIZE' | 'NONE'>(initialVariantType);
-  const [variants, setVariants] = useState<CosmeticVariant[]>(initialData.variants);
+  const [variants, setVariants] = useState<FormVariant[]>(() => {
+    return (initialData.variants || []).map(v => {
+      const p = typeof v.price === 'number' ? (v.price / 1000).toFixed(3) : String(v.price || '0.000');
+      const c = v.costPrice !== undefined && v.costPrice !== null
+        ? (typeof v.costPrice === 'number' ? (v.costPrice / 1000).toFixed(3) : String(v.costPrice))
+        : (typeof v.price === 'number' ? (Math.round(v.price * 0.55) / 1000).toFixed(3) : '0.000');
+      const comp = v.compareAt !== undefined && v.compareAt !== null
+        ? (typeof v.compareAt === 'number' ? (v.compareAt / 1000).toFixed(3) : String(v.compareAt))
+        : '';
+      return {
+        id: v.id,
+        size: v.size,
+        shade: v.shade || '',
+        colorName: v.colorName || '',
+        colorHex: v.colorHex || '',
+        imageUrl: v.imageUrl || '',
+        barcode: v.barcode || '',
+        sku: v.sku,
+        price: p,
+        costPrice: c,
+        compareAt: comp,
+        isActive: v.isActive,
+      };
+    });
+  });
+
+  const adjustVariantPrice = (index: number, delta: number) => {
+    setVariants(prev => prev.map((v, i) => {
+      if (i !== index) return v;
+      const current = parseFloat(v.price) || 0;
+      const next = Math.max(0, current + delta);
+      return { ...v, price: next.toFixed(3) };
+    }));
+  };
+
+  const adjustVariantCostPrice = (index: number, delta: number) => {
+    setVariants(prev => prev.map((v, i) => {
+      if (i !== index) return v;
+      const current = parseFloat(v.costPrice || '0') || 0;
+      const next = Math.max(0, current + delta);
+      return { ...v, costPrice: next.toFixed(3) };
+    }));
+  };
+
+  const setAutoCostPrice = (index: number) => {
+    setVariants(prev => prev.map((v, i) => {
+      if (i !== index) return v;
+      const priceVal = parseFloat(v.price) || 0;
+      const costVal = priceVal * 0.55;
+      return { ...v, costPrice: costVal.toFixed(3) };
+    }));
+  };
   const [activeScanIndex, setActiveScanIndex] = useState<number | null>(0);
 
   // Channel State
@@ -222,9 +288,9 @@ export function ProductEditForm({
           imageUrl: variants[0]?.imageUrl || '',
           barcode: variants[0]?.barcode || '',
           sku: variants[0]?.sku || `${initialData.sku}-STD`,
-          price: variants[0]?.price || 15000,
-          costPrice: variants[0]?.costPrice || 0,
-          compareAt: variants[0]?.compareAt || undefined,
+          price: variants[0]?.price || '15.000',
+          costPrice: variants[0]?.costPrice || '8.250',
+          compareAt: variants[0]?.compareAt || '',
           isActive: true
         }
       ]);
@@ -238,7 +304,8 @@ export function ProductEditForm({
           imageUrl: '',
           barcode: '',
           sku: `${initialData.sku}-01`,
-          price: variants[0]?.price || 15000,
+          price: variants[0]?.price || '15.000',
+          costPrice: variants[0]?.costPrice || '8.250',
           isActive: true
         }
       ]);
@@ -252,7 +319,8 @@ export function ProductEditForm({
           imageUrl: '',
           barcode: '',
           sku: `${initialData.sku}-01`,
-          price: variants[0]?.price || 15000,
+          price: variants[0]?.price || '15.000',
+          costPrice: variants[0]?.costPrice || '8.250',
           isActive: true
         }
       ]);
@@ -266,7 +334,8 @@ export function ProductEditForm({
           imageUrl: '',
           barcode: '',
           sku: `${initialData.sku}-01`,
-          price: variants[0]?.price || 15000,
+          price: variants[0]?.price || '15.000',
+          costPrice: variants[0]?.costPrice || '8.250',
           isActive: true
         }
       ]);
@@ -285,7 +354,8 @@ export function ProductEditForm({
         imageUrl: '',
         barcode: '',
         sku: `${initialData.sku}-${nextIdx}`,
-        price: prev[prev.length - 1]?.price || 15000,
+        price: prev[prev.length - 1]?.price || '15.000',
+        costPrice: prev[prev.length - 1]?.costPrice || '8.250',
         isActive: true,
       }
     ]);
@@ -295,7 +365,7 @@ export function ProductEditForm({
     setVariants(prev => prev.filter((_, i) => i !== index));
   };
 
-  const updateVariant = (index: number, field: keyof CosmeticVariant, value: string | boolean | number) => {
+  const updateVariant = (index: number, field: keyof FormVariant, value: any) => {
     setVariants(prev => prev.map((v, i) => i === index ? { ...v, [field]: value } : v));
   };
 
@@ -325,20 +395,25 @@ export function ProductEditForm({
     try {
       const formData = new FormData(e.currentTarget);
 
-      const variantsForAction = variants.map((v, idx) => ({
-        id: (v as any).id || undefined,
-        size: variantType === 'SIZE' ? (v.size || 'Standard') : 'Standard',
-        shade: variantType === 'SHADE' ? (v.shade || null) : null,
-        colorName: variantType === 'SHADE' ? (v.colorName || null) : (variantType === 'SCENT' ? (v.colorName || null) : null),
-        colorHex: variantType === 'SHADE' ? (v.colorHex || null) : null,
-        imageUrl: v.imageUrl || null,
-        barcode: v.barcode ? v.barcode.trim() : null,
-        sku: v.sku || `${initialData.sku}-${(idx + 1).toString().padStart(2, '0')}`,
-        price: Number(v.price),
-        costPrice: v.costPrice !== undefined ? Number(v.costPrice) : Math.round(Number(v.price) * 0.55),
-        compareAt: v.compareAt && Number(v.compareAt) > 0 ? Number(v.compareAt) : null,
-        isActive: v.isActive,
-      }));
+      const variantsForAction = variants.map((v, idx) => {
+        const pFils = jodToFils(v.price || '0');
+        const cFils = v.costPrice && v.costPrice.trim() !== '' ? jodToFils(v.costPrice) : Math.round(pFils * 0.55);
+        const compFils = v.compareAt && v.compareAt.trim() !== '' ? jodToFils(v.compareAt) : null;
+        return {
+          id: (v as any).id || undefined,
+          size: variantType === 'SIZE' ? (v.size || 'Standard') : 'Standard',
+          shade: variantType === 'SHADE' ? (v.shade || null) : null,
+          colorName: variantType === 'SHADE' ? (v.colorName || null) : (variantType === 'SCENT' ? (v.colorName || null) : null),
+          colorHex: variantType === 'SHADE' ? (v.colorHex || null) : null,
+          imageUrl: v.imageUrl || null,
+          barcode: v.barcode ? v.barcode.trim() : null,
+          sku: v.sku || `${initialData.sku}-${(idx + 1).toString().padStart(2, '0')}`,
+          price: pFils,
+          costPrice: cFils,
+          compareAt: compFils && compFils > 0 ? compFils : null,
+          isActive: v.isActive,
+        };
+      });
 
       const targetChannelVal = channel === 'STOREFRONT' ? 'ONLINE' : (channel === 'POS' ? 'POS' : 'SHARED');
       formData.set('channel', targetChannelVal);
@@ -812,59 +887,205 @@ export function ProductEditForm({
 
                 {/* Price (entered in JOD, stored internally in fils) & Cost Price */}
                 <div className="sm:col-span-2 lg:col-span-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* سعر البيع الحالي */}
                   <div className="min-w-0 bg-white p-4 rounded-2xl border-2 border-zinc-300 focus-within:!border-[#E6007E] focus-within:ring-2 focus-within:ring-[#E6007E]/20 transition-all shadow-xs">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
-                      <label className="block text-sm font-black text-zinc-900">سعر البيع الحالي *</label>
+                      <label className="block text-sm font-black text-zinc-900 flex items-center gap-1.5 cursor-pointer">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#E6007E]"></span>
+                        سعر البيع الحالي *
+                      </label>
                       <span className="self-start sm:self-auto whitespace-nowrap text-xs font-bold text-[#E6007E] bg-pink-50 px-2.5 py-1 rounded-lg border border-pink-100 font-mono">
-                        = {(v.price / 1000).toFixed(3)} د.أ
+                        = {v.price && !isNaN(parseFloat(v.price)) ? parseFloat(v.price).toFixed(3) : '0.000'} د.أ
                       </span>
                     </div>
+
                     <div className="relative">
                       <input
-                        type="number"
+                        type="text"
                         inputMode="decimal"
-                        step="0.001"
-                        min="0"
-                        value={(v.price / 1000).toFixed(3)}
-                        onChange={e => updateVariant(i, 'price', jodToFils(sanitizePriceInput(e.target.value)))}
+                        autoComplete="off"
+                        value={v.price}
+                        onFocus={e => e.target.select()}
+                        onChange={e => updateVariant(i, 'price', sanitizePriceInput(e.target.value))}
+                        onKeyDown={e => {
+                          if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            adjustVariantPrice(i, e.shiftKey ? 1.0 : 0.25);
+                          } else if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            adjustVariantPrice(i, e.shiftKey ? -1.0 : -0.25);
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (v.price && !isNaN(parseFloat(v.price))) {
+                              updateVariant(i, 'price', parseFloat(v.price).toFixed(3));
+                            }
+                            (e.target as HTMLElement).blur();
+                          }
+                        }}
+                        onBlur={() => {
+                          if (v.price && !isNaN(parseFloat(v.price))) {
+                            updateVariant(i, 'price', parseFloat(v.price).toFixed(3));
+                          }
+                        }}
                         required
                         placeholder="2.500"
-                        className="w-full h-14 border-2 border-zinc-300 rounded-xl ps-3 pe-16 py-2 text-xl font-black font-mono outline-none focus:border-[#E6007E] bg-zinc-50/50 focus:bg-white text-zinc-900 transition"
+                        className="w-full h-14 border-2 border-zinc-300 rounded-xl ps-4 pe-20 py-2 text-xl font-black font-mono outline-none focus:border-[#E6007E] bg-zinc-50/50 focus:bg-white text-zinc-900 transition"
                         dir="ltr"
                       />
-                      <span className="absolute inset-y-0 end-3 flex items-center text-xs font-black text-zinc-600 pointer-events-none">د.أ</span>
+                      <div className="absolute inset-y-0 end-3 flex items-center gap-1.5">
+                        {v.price && (
+                          <button
+                            type="button"
+                            onClick={() => updateVariant(i, 'price', '')}
+                            title="مسح الرقم للكتابة من جديد"
+                            className="w-6 h-6 rounded-full bg-zinc-200 hover:bg-zinc-300 text-zinc-700 flex items-center justify-center text-xs font-black cursor-pointer transition"
+                          >
+                            ✕
+                          </button>
+                        )}
+                        <span className="text-xs font-black text-zinc-600 bg-zinc-200/80 px-2 py-1 rounded-md font-sans pointer-events-none select-none">
+                          د.أ
+                        </span>
+                      </div>
                     </div>
+
+                    {/* Quick increment buttons for easy typing & addition */}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                      <span className="text-[10px] text-zinc-400 font-bold">إضافة سريعة:</span>
+                      <button
+                        type="button"
+                        onClick={() => adjustVariantPrice(i, 0.25)}
+                        className="px-2 py-0.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#E6007E] text-[11px] font-black border border-pink-200 font-mono transition cursor-pointer"
+                      >
+                        +0.250
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustVariantPrice(i, 0.5)}
+                        className="px-2 py-0.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#E6007E] text-[11px] font-black border border-pink-200 font-mono transition cursor-pointer"
+                      >
+                        +0.500
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustVariantPrice(i, 1.0)}
+                        className="px-2 py-0.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#E6007E] text-[11px] font-black border border-pink-200 font-mono transition cursor-pointer"
+                      >
+                        +1.000
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustVariantPrice(i, -0.25)}
+                        className="px-2 py-0.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[11px] font-black border border-zinc-300 font-mono transition cursor-pointer"
+                      >
+                        -0.250
+                      </button>
+                    </div>
+
                     <span className="text-[11px] text-zinc-500 block mt-2 leading-relaxed font-bold">
-                      سعر البيع المعتمد للزبائن — يحفظ داخليًا: {Math.round(v.price || 0)} فلس
+                      سعر البيع المعتمد للزبائن — يحفظ داخليًا: {v.price && !isNaN(parseFloat(v.price)) ? Math.round(parseFloat(v.price) * 1000) : 0} فلس
                     </span>
                   </div>
 
+                  {/* سعر التكلفة علينا */}
                   <div className="min-w-0 bg-amber-50/30 p-4 rounded-2xl border-2 border-amber-300 focus-within:!border-amber-500 focus-within:ring-2 focus-within:ring-amber-500/20 transition-all shadow-xs">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
-                      <label className="block text-sm font-black text-amber-900">سعر التكلفة علينا</label>
+                      <label className="block text-sm font-black text-amber-900 flex items-center gap-1.5 cursor-pointer">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                        سعر التكلفة علينا
+                      </label>
                       <span className="self-start sm:self-auto whitespace-nowrap text-xs font-bold text-amber-800 bg-amber-100/80 px-2.5 py-1 rounded-lg border border-amber-300 font-mono">
-                        = {((v.costPrice !== undefined ? v.costPrice : Math.round(v.price * 0.55)) / 1000).toFixed(3)} د.أ
+                        = {v.costPrice && !isNaN(parseFloat(v.costPrice)) ? parseFloat(v.costPrice).toFixed(3) : '0.000'} د.أ
                       </span>
                     </div>
+
                     <div className="relative">
                       <input
-                        type="number"
+                        type="text"
                         inputMode="decimal"
-                        step="0.001"
-                        min="0"
-                        value={((v.costPrice !== undefined ? v.costPrice : Math.round(v.price * 0.55)) / 1000).toFixed(3)}
-                        onChange={e => updateVariant(i, 'costPrice', jodToFils(sanitizePriceInput(e.target.value)))}
+                        autoComplete="off"
+                        value={v.costPrice || ''}
+                        onFocus={e => e.target.select()}
+                        onChange={e => updateVariant(i, 'costPrice', sanitizePriceInput(e.target.value))}
+                        onKeyDown={e => {
+                          if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            adjustVariantCostPrice(i, e.shiftKey ? 1.0 : 0.25);
+                          } else if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            adjustVariantCostPrice(i, e.shiftKey ? -1.0 : -0.25);
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (v.costPrice && !isNaN(parseFloat(v.costPrice))) {
+                              updateVariant(i, 'costPrice', parseFloat(v.costPrice).toFixed(3));
+                            }
+                            (e.target as HTMLElement).blur();
+                          }
+                        }}
+                        onBlur={() => {
+                          if (v.costPrice && !isNaN(parseFloat(v.costPrice))) {
+                            updateVariant(i, 'costPrice', parseFloat(v.costPrice).toFixed(3));
+                          }
+                        }}
                         placeholder="1.375"
-                        className="w-full h-14 border-2 border-amber-300 bg-white rounded-xl ps-3 pe-16 py-2 text-xl font-black font-mono outline-none focus:border-amber-500 text-amber-950 transition"
+                        className="w-full h-14 border-2 border-amber-300 bg-white rounded-xl ps-4 pe-20 py-2 text-xl font-black font-mono outline-none focus:border-amber-500 text-amber-950 transition"
                         dir="ltr"
                       />
-                      <span className="absolute inset-y-0 end-3 flex items-center text-xs font-black text-amber-800 pointer-events-none">د.أ</span>
+                      <div className="absolute inset-y-0 end-3 flex items-center gap-1.5">
+                        {v.costPrice && (
+                          <button
+                            type="button"
+                            onClick={() => updateVariant(i, 'costPrice', '')}
+                            title="مسح الرقم للكتابة من جديد"
+                            className="w-6 h-6 rounded-full bg-amber-200 hover:bg-amber-300 text-amber-900 flex items-center justify-center text-xs font-black cursor-pointer transition"
+                          >
+                            ✕
+                          </button>
+                        )}
+                        <span className="text-xs font-black text-amber-800 bg-amber-200/80 px-2 py-1 rounded-md font-sans pointer-events-none select-none">
+                          د.أ
+                        </span>
+                      </div>
                     </div>
+
+                    {/* Quick Cost Helpers: Auto 55% + increments */}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setAutoCostPrice(i)}
+                        className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-black border border-amber-300 transition cursor-pointer"
+                        title="حساب 55% تلقائياً من سعر البيع"
+                      >
+                        ⚡ حساب 55% تلقائياً
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustVariantCostPrice(i, 0.25)}
+                        className="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-800 text-[11px] font-black border border-amber-300 font-mono transition cursor-pointer"
+                      >
+                        +0.250
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustVariantCostPrice(i, 0.5)}
+                        className="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-800 text-[11px] font-black border border-amber-300 font-mono transition cursor-pointer"
+                      >
+                        +0.500
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustVariantCostPrice(i, -0.25)}
+                        className="px-2 py-0.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[11px] font-black border border-zinc-300 font-mono transition cursor-pointer"
+                      >
+                        -0.250
+                      </button>
+                    </div>
+
                     <span className="text-[11px] text-amber-800 block mt-2 leading-relaxed font-bold">
-                      {v.price && v.costPrice !== undefined && v.price > v.costPrice ? (
-                        `هامش ربح تقريبي: +${((v.price - v.costPrice) / 1000).toFixed(3)} د.أ`
+                      {v.price && v.costPrice && parseFloat(v.price) > parseFloat(v.costPrice) ? (
+                        `هامش ربح تقريبي: +${(parseFloat(v.price) - parseFloat(v.costPrice)).toFixed(3)} د.أ (${Math.round(((parseFloat(v.price) - parseFloat(v.costPrice)) / parseFloat(v.price)) * 100)}%)`
                       ) : (
-                        `تكلفة الشراء والتوريد للقطعة — يحفظ داخليًا: ${Math.round(v.costPrice !== undefined ? v.costPrice : v.price * 0.55)} فلس`
+                        `تكلفة الشراء والتوريد للقطعة — يحفظ داخليًا: ${v.costPrice && !isNaN(parseFloat(v.costPrice)) ? Math.round(parseFloat(v.costPrice) * 1000) : 0} فلس`
                       )}
                     </span>
                   </div>
