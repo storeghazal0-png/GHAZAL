@@ -27,18 +27,26 @@ function loadConfig(): DeviceConfig {
       // Migrate older domains to live production domain https://www.ghazal-mackup.com/pos/cashier
       if (
         !parsed.serverUrl ||
+        parsed.serverUrl.includes('netlify') ||
+        parsed.serverUrl.includes('ghazal-store-jo') ||
         parsed.serverUrl.includes('localhost') ||
         parsed.serverUrl.includes('vercel.app') ||
         parsed.serverUrl.includes('ghazal-cosmetics') ||
         !parsed.serverUrl.includes('ghazal-mackup.com')
       ) {
         parsed.serverUrl = 'https://www.ghazal-mackup.com/pos/cashier';
+        try {
+          fs.writeFileSync(CONFIG_PATH, JSON.stringify({ ...DEFAULT_CONFIG, ...parsed, serverUrl: 'https://www.ghazal-mackup.com/pos/cashier' }, null, 2), 'utf-8');
+        } catch (e) {}
       }
-      return { ...DEFAULT_CONFIG, ...parsed };
+      return { ...DEFAULT_CONFIG, ...parsed, serverUrl: 'https://www.ghazal-mackup.com/pos/cashier' };
     }
   } catch (err) {
     console.error('Error reading config file:', err);
   }
+  try {
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify(DEFAULT_CONFIG, null, 2), 'utf-8');
+  } catch (e) {}
   return DEFAULT_CONFIG;
 }
 
@@ -241,8 +249,40 @@ function createWindow() {
     );
   };
 
+  // Intercept navigation away from dead Netlify domains
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (navigationUrl.includes('netlify.app') || navigationUrl.includes('ghazal-store-jo')) {
+      event.preventDefault();
+      loadTarget('https://www.ghazal-mackup.com/pos/cashier');
+    }
+  });
+
+  // Auto-heal if page loads Netlify 404
+  mainWindow.webContents.on('did-finish-load', () => {
+    try {
+      const currentUrl = mainWindow?.webContents.getURL() || '';
+      const pageTitle = mainWindow?.getTitle() || '';
+      if (
+        currentUrl.includes('netlify.app') ||
+        currentUrl.includes('ghazal-store-jo') ||
+        pageTitle.toLowerCase().includes('site not found') ||
+        pageTitle.toLowerCase().includes('page not found')
+      ) {
+        console.log('[POS Redirection]: Netlify 404 detected, auto-redirecting to production Vercel POS server...');
+        saveConfig({ ...loadConfig(), serverUrl: 'https://www.ghazal-mackup.com/pos/cashier' });
+        loadTarget('https://www.ghazal-mackup.com/pos/cashier');
+      }
+    } catch (e) {}
+  });
+
+  mainWindow.webContents.on('did-fail-load', (_event, _errorCode, _errorDescription, validatedURL) => {
+    if (validatedURL.includes('netlify') || validatedURL.includes('ghazal-store-jo')) {
+      loadTarget('https://www.ghazal-mackup.com/pos/cashier');
+    }
+  });
+
   // Fast load of server URL
-  loadTarget(config.serverUrl);
+  loadTarget('https://www.ghazal-mackup.com/pos/cashier');
 
   // Shortcut registrations for Cashier Speed
   globalShortcut.register('F2', () => {
