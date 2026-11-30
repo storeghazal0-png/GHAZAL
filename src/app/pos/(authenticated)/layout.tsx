@@ -2,7 +2,7 @@ import React from 'react';
 import { requirePOSAuth, getEmployeePermissions } from '@/lib/dal';
 import Link from 'next/link';
 import { logout } from '@/actions/auth';
-import { ShoppingBag, ArrowDownLeft, DollarSign, BarChart3, Layers, Truck, LogOut, Shield } from 'lucide-react';
+import { ShoppingBag, ArrowDownLeft, DollarSign, BarChart3, Layers, Truck, LogOut } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +17,6 @@ export default async function Layout({
   const showCounter = permissions.includes('pos:access');
   const showReport = permissions.includes('pos:access') || permissions.includes('manage:settings');
   const showOrders = permissions.includes('pos:access') || permissions.includes('manage:orders');
-  const showAdmin = permissions.includes('manage:products') || permissions.includes('manage:orders') || permissions.includes('manage:settings');
 
   return (
     <div className="h-screen bg-[#F2F2F2] flex flex-col font-sans overflow-hidden" dir="rtl">
@@ -100,15 +99,6 @@ export default async function Layout({
           </Link>
         )}
 
-        {session.employee.role.name.toUpperCase() === 'ADMIN' && (
-          <Link
-            href="/admin/dashboard"
-            className="flex flex-col items-center justify-center text-[#E6007E] hover:text-[#c4006b] transition-colors w-full py-1 text-center group"
-          >
-            <Shield className="w-5 h-5 mb-1 group-hover:scale-110 transition-transform text-[#E6007E]" />
-            <span className="text-[11px] font-bold">لوحة الإدارة</span>
-          </Link>
-        )}
       </nav>
     </div>
   );

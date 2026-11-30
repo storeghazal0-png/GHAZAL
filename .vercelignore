@@ -1,6 +1,3 @@
-public/downloads/GHAZAL-POS-Setup.zip
-.open-next
-.wrangler
-.netlify
-.next
+public/downloads/*.zip
 desktop/release
+desktop/.cache
