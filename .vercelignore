@@ -1,3 +1,8 @@
+public/downloads
 public/downloads/*.zip
+public/downloads/GHAZAL-POS-Setup.zip
+public/downloads/GHAZAL-POS-Setup-diagnostic.zip
 desktop/release
 desktop/.cache
+.netlify
+.netlify/static/downloads
