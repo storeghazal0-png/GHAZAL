@@ -40,6 +40,9 @@ model Employee {
   mfaRecoveryCodes    String? // Hashed single-use recovery codes (JSON)
   pendingMfaChallenge PendingMfaChallenge?
   importJobs          ImportJob[]
+  financialObligations FinancialObligation[]
+  financialPayments    FinancialPayment[]
+  financialAdjustments FinancialAdjustment[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 }
@@ -581,18 +584,20 @@ model Shift {
   openedAt             DateTime       @default(now())
   closedAt             DateTime?
   cashMovements        CashMovement[]
+  financialPayments    FinancialPayment[]
 }
 
 model CashMovement {
-  id         String   @id @default(uuid())
-  shiftId    String
-  shift      Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
-  employeeId String
-  employee   Employee @relation(fields: [employeeId], references: [id])
-  type       String // "CASH_IN" or "CASH_OUT"
-  amountFils Int
-  reason     String
-  createdAt  DateTime @default(now())
+  id               String            @id @default(uuid())
+  shiftId          String
+  shift            Shift             @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  employeeId       String
+  employee         Employee          @relation(fields: [employeeId], references: [id])
+  type             String // "CASH_IN" or "CASH_OUT"
+  amountFils       Int
+  reason           String
+  financialPayment FinancialPayment?
+  createdAt        DateTime          @default(now())
 
   @@index([shiftId])
 }
@@ -853,3 +858,111 @@ model SystemUsageAlert {
 
   @@index([resourceType, alertLevel, sentAt])
 }
+
+// ====================================================================
+// FINANCIAL MANAGEMENT: DEBTS, PAYABLES, RECEIVABLES & EXPENSES
+// ====================================================================
+
+model FinancialParty {
+  id              String                @id @default(uuid())
+  name            String                // اسم المندوب أو الشخص (مثل: مندوب المكياج - أحمد)
+  companyName     String?               // اسم الشركة الموردة (مثل: مؤسسة الجمال للتجارة)
+  phone           String?               // رقم الهاتف للتواصل والواتساب
+  type            String                @default("SUPPLIER") // SUPPLIER, CREDITOR, DEBTOR, OWNER
+  category        String?               // مكياج، عطور، عناية بالبشرة، خدمات، شخصي
+  openingDebtFils Int                   @default(0) // الرصيد الافتتاحي السابق لإطلاق النظام
+  notes           String?
+  isActive        Boolean               @default(true)
+  isArchived      Boolean               @default(false)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  obligations     FinancialObligation[]
+  payments        FinancialPayment[]
+
+  @@index([type, isActive])
+  @@index([name])
+}
+
+model FinancialObligation {
+  id                  String               @id @default(uuid())
+  partyId             String
+  party               FinancialParty       @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  obligationNumber    String               @unique // OBL-1001, PUR-1001, DEBT-1001
+  type                String               // "SUPPLIER_PURCHASE", "STORE_DEBT", "STORE_RECEIVABLE", "OPENING_BALANCE"
+  description         String               // وصف الفاتورة أو سبب الدين
+  invoiceRef          String?              // رقم فاتورة المورد الورقية (اختياري)
+  totalAmountFils     Int                  // إجمالي قيمة الفاتورة/الذمة بالفلس
+  paidAmountFils      Int                  @default(0) // إجمالي ما سُدد منها حتى الآن
+  remainingFils       Int                  // المتبقي بالفلس
+  status              String               @default("UNPAID") // "UNPAID", "PARTIALLY_PAID", "PAID", "OVERDUE", "CANCELLED"
+  issueDate           DateTime             @default(now()) // تاريخ العملية/الشراء
+  dueDate             DateTime?            // تاريخ الاستحقاق
+  attachmentUrl       String?              // رابط صورة الفاتورة
+  notes               String?
+  createdByEmployeeId String?
+  employee            Employee?            @relation(fields: [createdByEmployeeId], references: [id])
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  allocations         PaymentAllocation[]
+  adjustments         FinancialAdjustment[]
+
+  @@index([partyId, status])
+  @@index([dueDate, status])
+  @@index([type])
+}
+
+model FinancialPayment {
+  id                   String               @id @default(uuid())
+  paymentNumber        String               @unique // PAY-1001, REC-1001
+  partyId              String
+  party                FinancialParty       @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  type                 String               // "PAYMENT_OUT", "RECEIPT_IN"
+  amountFils           Int                  // المبلغ المدفوع أو المحصل بالفلس
+  paymentSource        String               // "CASHIER_DRAWER", "BANK_TRANSFER", "OWNER_PERSONAL", "OTHER"
+  shiftId              String?
+  shift                Shift?               @relation(fields: [shiftId], references: [id])
+  cashMovementId       String?              @unique
+  cashMovement         CashMovement?        @relation(fields: [cashMovementId], references: [id])
+  paidAt               DateTime             @default(now())
+  recordedByEmployeeId String
+  employee             Employee             @relation(fields: [recordedByEmployeeId], references: [id])
+  receiptRef           String?              // مرجع الإيصال أو الحوالة
+  notes                String?
+  createdAt            DateTime             @default(now())
+
+  allocations          PaymentAllocation[]
+
+  @@index([partyId])
+  @@index([shiftId])
+  @@index([paidAt])
+}
+
+model PaymentAllocation {
+  id            String               @id @default(uuid())
+  paymentId     String
+  payment       FinancialPayment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  obligationId  String
+  obligation    FinancialObligation  @relation(fields: [obligationId], references: [id], onDelete: Restrict)
+  allocatedFils Int                  // المبلغ المخصص لهذه الفاتورة بالفلس
+  createdAt     DateTime             @default(now())
+
+  @@index([paymentId])
+  @@index([obligationId])
+}
+
+model FinancialAdjustment {
+  id             String               @id @default(uuid())
+  obligationId   String
+  obligation     FinancialObligation  @relation(fields: [obligationId], references: [id], onDelete: Restrict)
+  adjustmentType String               // "RETURN_GOODS", "DISCOUNT_RECEIVED", "CORRECTION"
+  amountFils     Int                  // قيمة التعديل بالفلس
+  reason         String               // سبب التعديل الإلزامي للتدقيق
+  employeeId     String
+  employee       Employee             @relation(fields: [employeeId], references: [id])
+  createdAt      DateTime             @default(now())
+
+  @@index([obligationId])
+}
+

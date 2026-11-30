@@ -1115,12 +1115,35 @@ export async function reconcileCashDrawerSession(data: {
       ? Math.round(data.cashRefundsFils)
       : 0;
 
-    // Use pure CPA reconciliation math: opening + sales - refunds - expenses
+    // Fetch real-time active shift cash movements (vendor debt settlements CASH_OUT & collections CASH_IN)
+    let shiftCashIn = 0;
+    let shiftCashOut = 0;
+    try {
+      const activeShift = await prisma.shift.findFirst({
+        where: { status: 'OPEN' },
+        include: { cashMovements: true },
+        orderBy: { openedAt: 'desc' }
+      });
+      if (activeShift) {
+        shiftCashIn = activeShift.cashMovements
+          .filter(m => m.type === 'CASH_IN')
+          .reduce((sum, m) => sum + m.amountFils, 0);
+        shiftCashOut = activeShift.cashMovements
+          .filter(m => m.type === 'CASH_OUT')
+          .reduce((sum, m) => sum + m.amountFils, 0);
+      }
+    } catch {
+      // Ignore if offline
+    }
+
+    // Use pure CPA reconciliation math: opening + sales - refunds - expenses + cashIn - cashOut
     const recon = calculateCashDrawerReconciliation({
       openingCashFils: openingCash,
       cashSalesFils: cashSales,
       cashRefundsFils: cashRefunds,
       cashExpensesFils: cashExpenses,
+      cashInFils: shiftCashIn,
+      cashOutFils: shiftCashOut,
       countedCashFils: data.countedFils
     });
 

@@ -32,11 +32,13 @@ import { jodToFils } from '@/lib/money';
 import AdminReportsClient from '@/app/admin/reports/AdminReportsClient';
 import { ProductSalesAnalyticsResult } from '@/actions/product-reports';
 import { PrintingSettingsRecord } from '@/actions/admin-pos';
+import FinancialSettlementsHub from '@/components/finance/FinancialSettlementsHub';
 import {
   DollarSign,
   ShoppingBag,
   Truck,
   Receipt,
+  Building2,
   Search,
   PlusCircle,
   CheckCircle2,
@@ -152,7 +154,7 @@ const SETTLEMENT_TABS_LIST: { id: TabType; q: string; num: string; label: string
   { id: 'cash_sales', q: 'cash-sales', num: '1', label: 'مبيعات الكاش وصندوق المعرض', icon: DollarSign },
   { id: 'online_sales', q: 'store-sales', num: '2', label: 'مبيعات المتجر الإلكتروني', icon: ShoppingBag },
   { id: 'delivery', q: 'courier-settlements', num: '3', label: 'طلبيات وتسويات شركة التوصيل', icon: Truck },
-  { id: 'cash_expenses', q: 'cash-expenses', num: '4', label: 'المصروفات وفواتير المحل (إيجار/كهرباء/فواتير)', icon: Receipt },
+  { id: 'cash_expenses', q: 'cash-expenses', num: '4', label: 'الذمم والديون والمصاريف النقدية', icon: Receipt },
   { id: 'invoices', q: 'invoices', num: '5', label: 'سجل الفواتير وسندات البيع', icon: FileText },
   { id: 'pnl', q: 'financial-summary', num: '6', label: 'ملخص الأرباح والتقرير المالي', icon: TrendingUp },
   { id: 'reports', q: 'reports', num: '7', label: 'التقارير المالية والتحليلات', icon: BarChart3 },
@@ -865,6 +867,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
     data.operatingExpenses || []
   );
   const [isAddExpenseModalOpen, setIsAddExpenseModalOpen] = useState(false);
+  const [expenseViewMode, setExpenseViewMode] = useState<'debts_and_suppliers' | 'direct_operating_expenses'>('debts_and_suppliers');
   const [expenseFormCategory, setExpenseFormCategory] = useState<string>('إيجار المحل');
   const [expenseFormAmountJod, setExpenseFormAmountJod] = useState<string>('');
   const [expenseFormBeneficiary, setExpenseFormBeneficiary] = useState<string>('');
@@ -2277,7 +2280,46 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
 
 {/* TAB 4: المصروفات من الكاش (?q=cash-expenses) */}
         {activeTab === 'cash_expenses' && (
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs space-y-5 p-5 print:border-none print:shadow-none print:p-0">
+          <div className="space-y-4">
+            {/* View Mode Switcher */}
+            <div className="print:hidden bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExpenseViewMode('debts_and_suppliers')}
+                  className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
+                    expenseViewMode === 'debts_and_suppliers'
+                      ? 'bg-[#E6007E] text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  <Receipt className="w-4 h-4" />
+                  <span>مركز الذمم والموردين والديون (النظام الجديد)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setExpenseViewMode('direct_operating_expenses')}
+                  className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
+                    expenseViewMode === 'direct_operating_expenses'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  <Building2 className="w-4 h-4" />
+                  <span>سجل المصاريف التشغيلية المباشرة (إيجار / فواتير)</span>
+                </button>
+              </div>
+
+              <span className="text-[11px] text-slate-500 font-bold hidden sm:inline">
+                {expenseViewMode === 'debts_and_suppliers' ? 'إدارة الذمم، الموردين، المستحقات، والتسديدات' : 'المصاريف التشغيلية المخصومة من الأرباح'}
+              </span>
+            </div>
+
+            {expenseViewMode === 'debts_and_suppliers' ? (
+              <FinancialSettlementsHub initialExpenses={operatingExpensesList} />
+            ) : (
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs space-y-5 p-5 print:border-none print:shadow-none print:p-0">
             {/* Header & Add Expense Button */}
             <div className="print:hidden flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 gap-3">
               <div>
@@ -2701,6 +2743,8 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                     </div>
                   </form>
                 </div>
+              </div>
+            )}
               </div>
             )}
           </div>
