@@ -20,8 +20,8 @@ export default async function FAQPage({ params }: { params: Promise<{ locale: st
       category: isAr ? 'موقع الفرع والاستلام' : 'Store Location & Pickup',
       qAr: 'أين يقع محل غزل في عين الباشا؟ وما هي أوقات الدوام؟',
       qEn: 'Where is Ghazal Cosmetics located in Ain Al-Basha? What are opening hours?',
-      aAr: 'يقع معرضنا في لواء عين الباشا - الشارع الرئيسي / السوق التجاري (بالقرب من مركز الخدمات والبلدية، ومجاور لمناطق صويلح ومخيم البقعة)، محافظة البلقاء. نستقبلكم يومياً من السبت إلى الخميس: 10:00 صباحاً حتى 10:00 مساءً، ويوم الجمعة من 2:00 ظهراً حتى 10:00 مساءً.',
-      aEn: 'Our showroom is located on Main Commercial Street in Ain Al-Basha (Balqa Governorate, neighboring Sweileh & Baqaa). Open Saturday to Thursday 10:00 AM - 10:00 PM, and Friday 2:00 PM - 10:00 PM.'
+      aAr: 'يقع معرضنا في لواء عين الباشا - الشارع الرئيسي / السوق التجاري (بالقرب من مركز الخدمات والبلدية، ومجاور لمناطق صويلح ومخيم البقعة)، محافظة البلقاء. نستقبلكم يومياً من 11:30 صباحاً حتى 12:30 بعد منتصف الليل.',
+      aEn: 'Our showroom is located on Main Commercial Street in Ain Al-Basha (Balqa Governorate, neighboring Sweileh & Baqaa). Open daily from 11:30 AM until 12:30 AM.'
     },
     {
       category: isAr ? 'الشحن والتوصيل' : 'Delivery & Logistics',
@@ -34,8 +34,8 @@ export default async function FAQPage({ params }: { params: Promise<{ locale: st
       category: isAr ? 'الاستلام المباشر' : 'Store Pickup',
       qAr: 'هل يمكنني حجز المنتجات أونلاين واستلامها مباشرة من المعرض؟',
       qEn: 'Can I order online and pick up from the showroom?',
-      aAr: 'نعم! خدمة الاستلام من المحل (Click & Collect) متاحة ومجانية تماماً بدون أي رسوم. بمجرد تأكيد طلبكِ، يتم تجهيزه وتغليفه ليكون جاهزاً للاستلام خلال ساعة واحدة من فرع عين الباشا.',
-      aEn: 'Yes! Our Click & Collect service is completely free. Your package is prepared within 1 hour for quick pickup at our Ain Al-Basha branch.'
+      aAr: 'حالياً تتوفر خدمة التوصيل فقط. بعد تأكيد طلبكِ، يتواصل فريقنا معكِ لتأكيد موعد وعنوان التوصيل.',
+      aEn: 'Delivery is currently available. After your order is confirmed, our team will contact you to confirm the delivery address and time.'
     },
     {
       category: isAr ? 'استشارات المكياج' : 'Beauty Advice',
@@ -48,8 +48,8 @@ export default async function FAQPage({ params }: { params: Promise<{ locale: st
       category: isAr ? 'طرق الدفع' : 'Payment Methods',
       qAr: 'ما هي طرق الدفع المتاحة عند الطلب؟',
       qEn: 'What payment methods do you accept?',
-      aAr: 'نوفر لكِ كافة وسائل الدفع المريحة: الدفع نقداً عند استلام الطلبية (COD)، التحويل الفوري عبر نظام CliQ لأي حساب بنكي، الدفع عبر المحافظ الإلكترونية (زين كاش، أورانج موني، دينارك)، بالإضافة لبطاقات الدفع الإلكتروني في المعرض.',
-      aEn: 'We accept Cash on Delivery (COD), instant bank transfers via CliQ, mobile wallets (Zain Cash, Orange Money, Dinarak), and card payments in-store.'
+      aAr: 'نوفر الدفع نقداً عند الاستلام (COD)، المحافظ الإلكترونية، وبطاقات الدفع الإلكتروني في المعرض.',
+      aEn: 'We accept Cash on Delivery (COD), mobile wallets, and card payments in-store.'
     },
     {
       category: isAr ? 'الاستبدال والاسترجاع' : 'Returns & Exchanges',

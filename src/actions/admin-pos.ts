@@ -505,7 +505,7 @@ const defaultPrintingSettings: PrintingSettingsRecord = {
   receiptContentWidthMm: 70,
   receiptOffsetXmm: 0,
   receiptOffsetYmm: 0,
-  receiptFontSize: 11,
+  receiptFontSize: 30,
   receiptScale: 1,
   printerName: 'XP-80C',
   printerDriverName: '',
@@ -549,7 +549,13 @@ export async function updatePrintingSettings(data: Partial<PrintingSettingsRecor
   try {
     await requirePermission('manage:settings');
     const current = await getPrintingSettings();
-    const updated: PrintingSettingsRecord = { ...current, ...data };
+    const updated: PrintingSettingsRecord = {
+      ...current,
+      ...data,
+      // Guard persisted input while still allowing the requested 30px default.
+      receiptFontSize: Math.min(72, Math.max(7, Number(data.receiptFontSize ?? current.receiptFontSize) || 30)),
+      receiptScale: Math.min(3, Math.max(0.5, Number(data.receiptScale ?? current.receiptScale) || 1)),
+    };
 
     try {
       await prisma.siteSettings.upsert({
@@ -558,7 +564,8 @@ export async function updatePrintingSettings(data: Partial<PrintingSettingsRecor
         create: { key: 'ghazal_printing_settings', value: JSON.stringify(updated) }
       });
     } catch (dbErr) {
-      console.warn('Failed to persist printing settings to DB:', dbErr);
+      console.error('Failed to persist printing settings to DB:', dbErr);
+      return { success: false, error: 'تعذر حفظ إعدادات الإيصال في قاعدة البيانات' };
     }
 
     (globalThis as any).__ghazal_printing_settings = updated;

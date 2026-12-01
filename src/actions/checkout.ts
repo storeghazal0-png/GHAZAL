@@ -224,13 +224,15 @@ export async function processCheckout(prevState: any, formData: FormData) {
       ? `${variant.product.nameAr} (${optionText})`
       : variant.product.nameAr;
 
+    const storedSize = String(variant.size || '').trim();
+    const isPlaceholderSize = /^(?:standard|قياسي|افتراضي)(?:\s*(?:standard|قياسي|افتراضي))*$/i.test(storedSize);
     orderItemsData.push({
       productId: variant.productId,
       variantId: variant.id,
       sku: variant.sku,
       barcode: itemBarcode,
       name: finalItemName,
-      size: variant.size || (optionText || 'قياسي'),
+      size: isPlaceholderSize ? (optionText || 'قياسي') : (storedSize || optionText || 'قياسي'),
       shade: itemShade,
       colorName: itemColorOrScent,
       imageUrl: itemImageUrl,

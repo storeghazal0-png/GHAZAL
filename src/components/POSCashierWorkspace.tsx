@@ -3228,7 +3228,7 @@ export function POSCashierWorkspace({
                 }`}
               >
                 <Wallet className="w-3.5 h-3.5" />
-                <span className="text-[11px]">محافظ CliQ</span>
+                <span className="text-[11px]">محافظ إلكترونية</span>
               </button>
 
               <button
@@ -3257,7 +3257,7 @@ export function POSCashierWorkspace({
                   type="text" 
                   value={walletRef}
                   onChange={(e) => setWalletRef(e.target.value)}
-                  placeholder="رقم المحفظة أو مرجع تحويل CliQ..."
+                  placeholder="رقم المحفظة أو مرجع التحويل..."
                   className="w-full border border-zinc-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-black bg-white"
                 />
               </div>
@@ -4063,7 +4063,7 @@ export function POSCashierWorkspace({
                     {receiptData.paymentMethod === 'CREDIT'
                       ? 'بيع آجل (ذمم)'
                       : receiptData.paymentMethod === 'WALLET'
-                      ? 'محفظة / CliQ'
+                      ? 'محفظة إلكترونية'
                       : receiptData.paymentMethod === 'CARD'
                       ? 'بطاقة (فيزا)'
                       : 'نقدي (كاش)'}
@@ -4663,7 +4663,7 @@ export function POSCashierWorkspace({
                     }`}
                   >
                     <Wallet className="w-4 h-4" />
-                    <span>محفظة CliQ</span>
+                    <span>محفظة إلكترونية</span>
                   </button>
                 </div>
                 {settlePaymentMethod === 'CASH' && (
@@ -5729,7 +5729,7 @@ export function POSCashierWorkspace({
                     <option value="ALL">جميع طرق الدفع</option>
                     <option value="CASH">نقدي (كاش)</option>
                     <option value="CARD">بطاقة (فيزا)</option>
-                    <option value="WALLET">محفظة / CliQ</option>
+                    <option value="WALLET">محفظة إلكترونية</option>
                     <option value="CREDIT">بيع آجل (ذمم)</option>
                   </select>
                 </div>
@@ -5862,7 +5862,7 @@ export function POSCashierWorkspace({
                                 : sale.paymentMethod === 'CARD'
                                 ? 'فيزا'
                                 : sale.paymentMethod === 'WALLET'
-                                ? 'CliQ'
+                                ? 'محفظة إلكترونية'
                                 : 'نقدي'}
                             </span>
                             {sale.paymentMethod === 'CREDIT' && sale.dueDate && (

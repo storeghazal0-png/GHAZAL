@@ -12,8 +12,8 @@ export default async function ContactPage({ params }: { params: Promise<{ locale
   const locationInfo = await getCMSContent('store_location_info', {
     addressAr: 'المملكة الأردنية الهاشمية — عين الباشا - شارع القدس',
     addressEn: 'Hashemite Kingdom of Jordan — Ain Al-Basha - Al-Quds Street',
-    hoursAr: 'السبت إلى الخميس: 10:00 صباحاً – 10:00 مساءً | الجمعة: 2:00 ظهراً – 10:00 مساءً',
-    hoursEn: 'Saturday – Thursday: 10:00 AM – 10:00 PM | Friday: 2:00 PM – 10:00 PM',
+    hoursAr: 'يومياً: 11:30 صباحاً – 12:30 بعد منتصف الليل',
+    hoursEn: 'Daily: 11:30 AM – 12:30 AM',
     phone: '+962776299243'
   });
 

@@ -374,7 +374,7 @@ export async function updateProduct(productId: string, formData: FormData) {
             shade: v.shade || null,
             colorName: v.colorName || null,
             colorHex: v.colorHex || null,
-            imageUrl: v.imageUrl || null,
+            imageUrl: v.imageUrl || existing?.imageUrl || null,
             barcode: v.barcode || null,
             sku: v.sku || (existing?.sku || `${sku}-${(idx + 1).toString().padStart(2, '0')}`),
             price: Number(v.price),

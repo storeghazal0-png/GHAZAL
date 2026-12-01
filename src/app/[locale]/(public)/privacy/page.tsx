@@ -105,8 +105,8 @@ export default async function PrivacyPage({ params }: { params: Promise<{ locale
             </div>
             <p className="text-sm md:text-base leading-relaxed text-zinc-600 ps-9">
               {isAr
-                ? 'نحن لا نقوم بحفظ أو تسجيل أرقام بطاقات الائتمان أو البيانات البنكية الحساسة على خوادمنا نهائياً. تتم كافة العمليات المالية عبر بوابات دفع بنكية معتمدة ومحمية بأعلى بروتوكولات التشفير العالمية، أو عند الاستلام كاش/CliQ مباشرة.'
-                : 'We never store credit card details or bank passwords on our servers. All transactions adhere to PCI-DSS standards or direct cash/CliQ settlement.'}
+                ? 'نحن لا نقوم بحفظ أو تسجيل أرقام بطاقات الائتمان أو البيانات البنكية الحساسة على خوادمنا نهائياً. تتم كافة العمليات المالية عبر بوابات دفع بنكية معتمدة ومحمية بأعلى بروتوكولات التشفير العالمية، أو نقداً عند الاستلام.'
+                : 'We never store credit card details or bank passwords on our servers. All transactions use protected payment gateways or cash on delivery.'}
             </p>
           </section>
 

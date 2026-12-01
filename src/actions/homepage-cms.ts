@@ -203,7 +203,7 @@ const defaultLocationSettings = {
   mapEmbedUrl: '',
   phone: '+962776299243',
   whatsapp: '962776299243',
-  openingHours: '10:00 AM - 11:00 PM',
+  openingHours: '11:30 AM - 12:30 AM',
   locationSectionEnabled: true,
   directionsButtonEnabled: true,
   mapZoom: 15,

@@ -26,7 +26,18 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
   }, []);
 
   useEffect(() => {
-    setSettings(current => ({ ...current, printerName: current.printerName || 'XP-80C', printEngine: current.printEngine === 'windows' ? 'windows-normal' : current.printEngine, receiptContentWidthMm: current.receiptContentWidthMm || 70, receiptOffsetXmm: 0, receiptOffsetYmm: 0, receiptScale: 1 }));
+    // Preserve every value loaded from the database. Only fill values absent in
+    // legacy records; resetting offsets/scale here used to discard saved edits.
+    setSettings(current => ({
+      ...current,
+      printerName: current.printerName || 'XP-80C',
+      printEngine: current.printEngine === 'windows' ? 'windows-normal' : current.printEngine,
+      receiptContentWidthMm: current.receiptContentWidthMm || 70,
+      receiptOffsetXmm: current.receiptOffsetXmm ?? 0,
+      receiptOffsetYmm: current.receiptOffsetYmm ?? 0,
+      receiptScale: current.receiptScale || 1,
+      receiptFontSize: current.receiptFontSize || 30,
+    }));
   }, []);
 
   const handleTestPrint = async () => {
@@ -206,7 +217,7 @@ export default function AdminPrintingClient({ initialSettings }: Props) {
             </label>
             <label className="block font-bold text-zinc-700">الإزاحة الأفقية (مم):<input type="number" min={-15} max={15} step="0.5" value={settings.receiptOffsetXmm} onChange={e => setSettings(s => ({ ...s, receiptOffsetXmm: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
             <label className="block font-bold text-zinc-700">الإزاحة العمودية (مم):<input type="number" min={-20} max={20} step="0.5" value={settings.receiptOffsetYmm} onChange={e => setSettings(s => ({ ...s, receiptOffsetYmm: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
-            <label className="block font-bold text-zinc-700">حجم الخط (px):<input type="number" min={7} max={18} step="0.5" value={settings.receiptFontSize} onChange={e => setSettings(s => ({ ...s, receiptFontSize: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
+            <label className="block font-bold text-zinc-700">حجم الخط (px):<input type="number" min={7} max={72} step="0.5" value={settings.receiptFontSize} onChange={e => setSettings(s => ({ ...s, receiptFontSize: Number(e.target.value) }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
             <label className="block font-bold text-zinc-700">نسبة التكبير (%):<input type="number" min={70} max={130} step="1" value={Math.round(settings.receiptScale * 100)} onChange={e => setSettings(s => ({ ...s, receiptScale: Number(e.target.value) / 100 }))} className="mt-1 w-full p-2.5 bg-zinc-50 border border-zinc-200 rounded-xl" /></label>
           </div>
           <div className="flex items-center gap-3"><button type="button" onClick={handleTestPrint} disabled={isLoading} className="px-4 py-2 rounded-xl bg-zinc-900 text-white font-bold disabled:opacity-50">اختبار الطباعة (1، 5، 20، 50 منتجاً)</button><span className="text-zinc-600">{testMessage}</span></div>

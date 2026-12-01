@@ -5,6 +5,8 @@ import { requirePermission } from '@/lib/dal';
 import { calculateInclusiveTax, calculateExclusiveTax } from '@/lib/money';
 import { revalidatePath } from 'next/cache';
 import { addDemoOrderItem, removeDemoOrderItem, updateDemoOrderStatus, getDemoOrderById } from '@/lib/orders-catalog';
+import { allocateInvoiceNumber } from '@/lib/invoice-numbers';
+import { sendNewOrderNotificationEmail } from '@/lib/email';
 
 export async function confirmStorefrontOrder(orderId: string) {
   // 1. Require authorized permission
@@ -79,10 +81,11 @@ export async function confirmStorefrontOrder(orderId: string) {
       });
 
       // 6. Create Invoice with snapshots (linked to orderId only, completely separated from POS cashier sales)
+      const invoiceNumber = await allocateInvoiceNumber(tx);
       await tx.invoice.create({
         data: {
           orderId: order.id,
-          number: `INV-ORD-${order.reference}-${Date.now()}`,
+          number: invoiceNumber,
           
           // Unambiguous Financial Snapshots (in Fils)
           netSubtotalFils: calculatedSubtotal,
@@ -124,10 +127,25 @@ export async function confirmStorefrontOrder(orderId: string) {
         }
       });
 
-      return updatedOrder;
+      return { order: updatedOrder, invoiceNumber, items: order.items };
     });
 
-    return { success: true, order: result };
+    // Confirmation is the operational event that needs a store notification.
+    // Await it so a Resend failure is logged, without rolling back a valid order.
+    const email = await sendNewOrderNotificationEmail({
+      reference: result.invoiceNumber,
+      customerName: result.order.customerName,
+      customerPhone: result.order.customerPhone,
+      items: result.items.map(item => ({ name: item.name, size: item.shade || item.size, quantity: item.quantity, unitPrice: item.unitPrice, total: item.total, sku: item.sku })),
+      subtotalFils: result.order.totalAmount - result.order.shippingCost,
+      shippingCostFils: result.order.shippingCost,
+      grandTotalFils: result.order.totalAmount,
+      notes: result.order.notes || undefined,
+      createdAt: result.order.createdAt.toISOString(),
+    });
+    if (!email.success) console.error('Order confirmation email failed:', email.error);
+
+    return { success: true, order: result.order, invoiceNumber: result.invoiceNumber, notificationSent: email.success };
   } catch (error: any) {
     return { error: error.message || 'حدث خطأ غير معروف' };
   }

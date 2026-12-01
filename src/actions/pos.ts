@@ -1,6 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/db';
+import { allocateInvoiceNumber } from '@/lib/invoice-numbers';
 import { requirePermission } from '@/lib/dal';
 import crypto from 'crypto';
 import { z } from 'zod';
@@ -334,7 +335,13 @@ export async function processPOSCheckout(data: any): Promise<{
         // 3. Fallback variant if needed to satisfy foreign key relation
         let effectiveVariantId = variant?.id;
         let variantName = variant?.product?.nameAr || item.name || 'مستحضرات غزل';
-        let variantSize = variant?.size || item.size || 'قياسي';
+        // A scent/shade is the useful receipt label. Never print the imported
+        // placeholder "Standard" (including malformed repeated values).
+        const rawSize = variant?.size || item.size || 'قياسي';
+        const isPlaceholderSize = /^(?:standard|قياسي|افتراضي)(?:\s*(?:standard|قياسي|افتراضي))*$/i.test(String(rawSize).trim());
+        let variantSize = isPlaceholderSize
+          ? (variant?.colorName || variant?.shade || (item as any).colorName || (item as any).shade || 'قياسي')
+          : rawSize;
         let unitPrice = variant?.price ?? (item as any).price ?? (item as any).unitPrice ?? 1000;
 
         if (variant && variant.usesGlobalPricing) {
@@ -502,7 +509,8 @@ export async function processPOSCheckout(data: any): Promise<{
 
       // JoFotara E-Invoicing & QR Code generation
       const taxInvoiceUuid = crypto.randomUUID();
-      const invoiceNumber = `INV-${Date.now()}`;
+      // Atomic PostgreSQL sequence: starts at 1 and cannot collide between cashiers.
+      const invoiceNumber = await allocateInvoiceNumber(tx);
       const qrCode = generateJoFotaraTLVQR(
         'غزل لمستحضرات التجميل والعناية (GHAZAL)',
         '200192847',

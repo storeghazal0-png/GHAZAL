@@ -63,7 +63,6 @@ export default async function ShippingPage({ params }: { params: Promise<{ local
           </div>
         </div>
 
-        {/* Click & Collect Banner */}
         <div className="bg-gradient-to-r from-[#1A1A1A] to-[#2D0F21] rounded-2xl p-6 md:p-8 text-white shadow-lg mb-10 border border-[#E6007E]/30 relative overflow-hidden">
           <div className="absolute top-0 end-0 w-64 h-64 bg-[#E6007E]/10 rounded-full blur-3xl -translate-y-12 translate-x-12 pointer-events-none" />
           <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
@@ -76,7 +75,7 @@ export default async function ShippingPage({ params }: { params: Promise<{ local
                   {isAr ? 'خدمة مجانية بالكامل' : 'Free Service'}
                 </div>
                 <h2 className="text-xl md:text-2xl font-bold mb-1">
-                  {isAr ? 'الاستلام المباشر من معرضنا في عين الباشا (Click & Collect)' : 'Store Pickup in Ain Al-Basha'}
+                  {isAr ? 'خدمة التوصيل إلى العنوان' : 'Delivery to your address'}
                 </h2>
                 <p className="text-zinc-300 text-xs md:text-sm leading-relaxed">
                   {isAr
@@ -175,12 +174,12 @@ export default async function ShippingPage({ params }: { params: Promise<{ local
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <h3 className="font-bold text-base text-zinc-900 mb-2">
-              {isAr ? 'الدفع عند الاستلام وCliQ' : 'Cash on Delivery & CliQ'}
+              {isAr ? 'الدفع عند الاستلام والمحافظ الإلكترونية' : 'Cash on Delivery & mobile wallets'}
             </h3>
             <p className="text-zinc-600 text-xs md:text-sm leading-relaxed">
               {isAr
-                ? 'يمكنكِ الدفع نقداً عند استلام طلبيتكِ ومعاينتها، أو الدفع الفوري عبر المحافظ الإلكترونية ونظام CliQ الأردني.'
-                : 'Pay cash upon arrival or transfer via CliQ / mobile wallets safely when receiving your package.'}
+                ? 'يمكنكِ الدفع نقداً عند استلام طلبيتكِ ومعاينتها، أو الدفع عبر المحافظ الإلكترونية.'
+                : 'Pay cash upon arrival or use a mobile wallet safely when receiving your package.'}
             </p>
           </div>
 

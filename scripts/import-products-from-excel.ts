@@ -62,7 +62,7 @@ function getVariantType(value: unknown, variants: Record<string, unknown>[] = []
 }
 
 function normalizeVariantSize(value: unknown, variantType: 'SHADE' | 'SCENT' | 'SIZE' | 'NONE') {
-  const size = String(value ?? '').trim();
+  const size = String(value ?? '').trim().replace(/(?:Standard\s*){2,}/gi, 'Standard');
   if (variantType !== 'SIZE' && (!size || ['عبوة واحدة', 'مقاس واحد', 'قياسي', 'افتراضي', 'Standard'].includes(size))) {
     return 'Standard';
   }
@@ -149,6 +149,18 @@ async function main() {
       },
     });
 
+    // Preserve the main image for simple products. A later category or text
+    // update must not remove it, and variant images remain attached below.
+    const mainImageUrl = String(row['الصورة الرئيسية'] ?? '').trim();
+    if (mainImageUrl) {
+      const currentMain = await prisma.productImage.findFirst({ where: { productId: product.id, isMain: true } });
+      if (currentMain) {
+        await prisma.productImage.update({ where: { id: currentMain.id }, data: { url: mainImageUrl, alt: nameAr } });
+      } else {
+        await prisma.productImage.create({ data: { productId: product.id, url: mainImageUrl, alt: nameAr, isMain: true } });
+      }
+    }
+
     const rowsToImport = sourceVariants.length > 0 ? sourceVariants : [{
       'اسم الخيار بالعربية': null,
       'اسم الخيار بالإنجليزية': null,
@@ -163,6 +175,7 @@ async function main() {
     for (let index = 0; index < rowsToImport.length; index++) {
       const variant = rowsToImport[index];
       const variantSku = String(variant['SKU'] ?? `${sku}-${String(index + 1).padStart(2, '0')}`).trim();
+      const variantImageUrl = String(variant['صورة الخيار'] ?? '').trim();
       await prisma.productVariant.upsert({
         where: { sku: variantSku },
         update: {
@@ -171,6 +184,7 @@ async function main() {
           colorName: variantType === 'SIZE' || variantType === 'NONE' ? null : String(variant['اسم الخيار بالعربية'] ?? '').trim() || null,
           price: fils(variant['بيع الخيار د.أ']),
           costPrice: fils(variant['تكلفة الخيار د.أ']),
+          ...(variantImageUrl ? { imageUrl: variantImageUrl } : {}),
           isActive: true,
           usesGlobalPricing: true,
         },
@@ -181,6 +195,7 @@ async function main() {
           sku: variantSku,
           price: fils(variant['بيع الخيار د.أ']),
           costPrice: fils(variant['تكلفة الخيار د.أ']),
+          ...(variantImageUrl ? { imageUrl: variantImageUrl } : {}),
           isActive: true,
           usesGlobalPricing: true,
         },

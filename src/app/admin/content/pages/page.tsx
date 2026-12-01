@@ -44,12 +44,8 @@ export default async function AdminPagesCMS() {
     contentEn: 'For personal hygiene and cosmetic safety, unopened items with factory seals intact can be returned or exchanged within 3 days accompanied by the original receipt.'
   });
 
-  const faq = await getCMSContent('faq_content', {
-    titleAr: 'الأسئلة الشائعة والمساعدة',
-    titleEn: 'Frequently Asked Questions',
-    contentAr: '1. أين يقع محل غزل؟ وما هي أوقات الدوام؟\nيقع معرضنا في عين الباشا — الشارع الرئيسي، ونرحب بكم طيلة أيام الأسبوع من الساعة 9:30 صباحاً حتى الساعة 11:00 مساءً.\n\n2. هل جميع منتجات المكياج والعناية لديكم أصلية؟\nنعم وبكل فخر! نلتزم في محل غزل بتوفير منتجات أصلية 100% ونضمن جودتها ومصدرها مباشرة.\n\n3. ما هي مدة وتكلفة التوصيل داخل الأردن؟\nمدة العمل وتجهيز وشحن الطلبيات لكافة مناطق ومحافظات المملكة تتراوح بين يومين إلى 3 أيام (2 - 3 أيام). علماً بأنه لا يتوفر توصيل فوري لأي منطقة إلا عند الاتصال والتنسيق المسبق المباشر مع إدارة المحل.\n\n4. كيف يمكنني اختيار درجة كريم الأساس أو الكونسيلر المناسبة لي؟\nفريق خبيرات التجميل في غزل جاهز دائماً لمساعدتك عبر الواتساب لاختيار الدرجة المثالية لنوع ولون بشرتك بدقة.\n\n5. هل يمكن تجهيز بكجات هدايا وتوزيعات؟\nنعم بكل سرور، نقوم بتنسيق بوكسات هدايا فاخرة للمكياج والعطور مع كروت إهداء وتغليف راقي.',
-    contentEn: 'Find answers to common questions about Ghazal Cosmetics location in Ain Al-Basha, authentic beauty sourcing, nationwide delivery, and personalized customer care.'
-  });
+  const storedFaq = await getCMSContent('faq_content', []);
+  const faqJson = Array.isArray(storedFaq) ? JSON.stringify(storedFaq, null, 2) : '[]';
 
   const shipping = await getCMSContent('shipping_policy', {
     titleAr: 'سياسة الشحن والتوصيل السريع',
@@ -63,7 +59,17 @@ export default async function AdminPagesCMS() {
     await requirePermission('manage:settings');
     const key = formData.get('cmsKey') as string;
     
-    if (key === 'shipping_policy') {
+    if (key === 'faq_content') {
+      const rawFaq = String(formData.get('faqJson') || '[]');
+      let parsedFaq: unknown;
+      try {
+        parsedFaq = JSON.parse(rawFaq);
+      } catch {
+        throw new Error('صيغة الأسئلة الشائعة غير صحيحة. استخدم قائمة JSON صحيحة.');
+      }
+      if (!Array.isArray(parsedFaq)) throw new Error('الأسئلة الشائعة يجب أن تكون قائمة.');
+      await updateCMSContent(key, parsedFaq);
+    } else if (key === 'shipping_policy') {
       await updateCMSContent(key, {
         titleAr: formData.get('titleAr'),
         titleEn: formData.get('titleEn'),
@@ -90,7 +96,6 @@ export default async function AdminPagesCMS() {
     { key: 'privacy_policy', label: 'سياسة الخصوصية', data: privacy },
     { key: 'terms_of_service', label: 'الشروط والأحكام', data: terms },
     { key: 'returns_policy', label: 'الاسترجاع والاستبدال', data: returns },
-    { key: 'faq_content', label: 'الأسئلة الشائعة', data: faq },
   ];
 
   return (
@@ -146,6 +151,15 @@ export default async function AdminPagesCMS() {
               </div>
             </form>
           ))}
+
+          <form action={handleSavePageCMS} className="bg-white p-6 rounded-lg border border-[var(--color-ivory-200)] shadow-sm space-y-4">
+            <div className="flex justify-between items-center border-b pb-2">
+              <div><h2 className="text-xl font-bold text-[var(--color-charcoal-900)]">الأسئلة الشائعة</h2><p className="text-xs text-zinc-500 mt-1">كل عنصر يحتوي على qAr و aAr، ويمكن إضافة qEn و aEn و category.</p></div>
+              <button type="submit" className="bg-[var(--color-charcoal-900)] text-white px-6 py-2 rounded text-sm font-bold">حفظ الأسئلة</button>
+            </div>
+            <input type="hidden" name="cmsKey" value="faq_content" />
+            <textarea name="faqJson" rows={18} defaultValue={faqJson} spellCheck={false} dir="ltr" className="w-full font-mono text-xs border border-zinc-300 rounded px-3 py-2" />
+          </form>
 
           {/* Shipping Policy Form (Different Schema) */}
           <form action={handleSavePageCMS} className="bg-white p-6 rounded-lg border border-[var(--color-ivory-200)] shadow-sm space-y-6">
