@@ -24,8 +24,68 @@ export interface NewOrderEmailPayload {
   createdAt?: string;
 }
 
-const DEFAULT_FROM = 'orders@ghazal.jo';
-const DEFAULT_TO = 'admin@ghazal.jo';
+const DEFAULT_FROM = 'onboarding@resend.dev';
+const DEFAULT_TO = 'storeghazal0@gmail.com';
+
+function cleanEnv(value: string | undefined): string {
+  return (value || '').trim().replace(/^['"]|['"]$/g, '').trim();
+}
+
+function getEmailConfig(preferBackupEnv = false) {
+  const apiKey = cleanEnv(process.env.RESEND_API_KEY);
+  const rawFrom = preferBackupEnv
+    ? (cleanEnv(process.env.BACKUP_EMAIL_FROM) || cleanEnv(process.env.RESEND_FROM_EMAIL))
+    : cleanEnv(process.env.RESEND_FROM_EMAIL);
+  const rawTo = preferBackupEnv
+    ? (cleanEnv(process.env.BACKUP_EMAIL_TO) || cleanEnv(process.env.RESEND_ORDER_NOTIFICATION_EMAIL))
+    : cleanEnv(process.env.RESEND_ORDER_NOTIFICATION_EMAIL);
+
+  const from = rawFrom || DEFAULT_FROM;
+  const to = rawTo || DEFAULT_TO;
+  const appUrl = cleanEnv(process.env.NEXT_PUBLIC_APP_URL) || 'https://www.ghazal-mackup.com';
+  return { apiKey, from, to, appUrl };
+}
+
+async function sendWithResendFallback(params: {
+  apiKey: string;
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+}): Promise<{ success: boolean; id?: string; error?: string; deliveredTo?: string }> {
+  const resend = new Resend(params.apiKey);
+  let response = await resend.emails.send({
+    from: params.from,
+    to: params.to,
+    subject: params.subject,
+    ...(params.text ? { text: params.text } : {}),
+    html: params.html,
+  });
+
+  if (response.error) {
+    const errMsg = response.error.message || '';
+    const isSenderOrSandboxIssue = /domain|verified|sandbox|testing emails|not authorized/i.test(errMsg);
+    if (isSenderOrSandboxIssue) {
+      const safeFrom = DEFAULT_FROM;
+      const safeTo = cleanEnv(process.env.RESEND_ORDER_NOTIFICATION_EMAIL) || DEFAULT_TO;
+      const retry = await resend.emails.send({
+        from: safeFrom,
+        to: safeTo,
+        subject: params.to !== safeTo ? `${params.subject} (${params.to})` : params.subject,
+        ...(params.text ? { text: params.text } : {}),
+        html: params.html,
+      });
+      if (!retry.error) {
+        return { success: true, id: retry.data?.id, deliveredTo: safeTo };
+      }
+      return { success: false, error: retry.error.message };
+    }
+    return { success: false, error: response.error.message };
+  }
+
+  return { success: true, id: response.data?.id, deliveredTo: params.to };
+}
 
 function formatJOD(fils: number): string {
   return (fils / 1000).toFixed(3) + ' د.أ';
@@ -33,16 +93,11 @@ function formatJOD(fils: number): string {
 
 export async function sendNewOrderNotificationEmail(payload: NewOrderEmailPayload): Promise<{ success: boolean; id?: string; error?: string }> {
   try {
-    const apiKey = process.env.RESEND_API_KEY;
+    const { apiKey, from, to, appUrl } = getEmailConfig(false);
     if (!apiKey) {
       console.warn('[Resend Email] RESEND_API_KEY is not configured. Order notification email skipped.');
       return { success: false, error: 'RESEND_API_KEY is not configured' };
     }
-    const resend = new Resend(apiKey);
-
-    const from = process.env.RESEND_FROM_EMAIL || DEFAULT_FROM;
-    const to = process.env.RESEND_ORDER_NOTIFICATION_EMAIL || DEFAULT_TO;
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
     const orderTime = payload.createdAt 
       ? new Date(payload.createdAt).toLocaleString('ar-JO', { timeZone: 'Asia/Amman' }) 
@@ -269,8 +324,9 @@ ${appUrl}/admin/orders
 </html>
     `.trim();
 
-    // Send the email via Resend
-    const response = await resend.emails.send({
+    // Send the email via Resend with automatic verified fallback
+    const result = await sendWithResendFallback({
+      apiKey,
       from,
       to,
       subject,
@@ -278,13 +334,13 @@ ${appUrl}/admin/orders
       html: htmlContent
     });
 
-    if (response.error) {
-      console.error('[Resend Email Error]:', response.error);
-      return { success: false, error: response.error.message };
+    if (!result.success) {
+      console.error('[Resend Email Error]:', result.error);
+      return { success: false, error: result.error };
     }
 
-    console.log(`[Resend Email Sent] Successfully sent notification for order ${payload.reference} (ID: ${response.data?.id}) to ${to}`);
-    return { success: true, id: response.data?.id };
+    console.log(`[Resend Email Sent] Successfully sent notification for order ${payload.reference} (ID: ${result.id}) to ${result.deliveredTo || to}`);
+    return { success: true, id: result.id };
   } catch (err: any) {
     console.error('[Resend Email Exception]:', err?.message || err);
     return { success: false, error: err?.message || String(err) };
@@ -317,16 +373,11 @@ export async function sendBackupSuccessEmail(
   payload: BackupSuccessEmailPayload
 ): Promise<{ success: boolean; id?: string; error?: string }> {
   try {
-    const apiKey = process.env.RESEND_API_KEY;
+    const { apiKey, from, to, appUrl } = getEmailConfig(true);
     if (!apiKey) {
       console.warn('[Resend Email] RESEND_API_KEY is not configured. Backup success report email skipped.');
       return { success: false, error: 'RESEND_API_KEY is not configured' };
     }
-    const resend = new Resend(apiKey);
-
-    const from = process.env.BACKUP_EMAIL_FROM || process.env.RESEND_FROM_EMAIL || DEFAULT_FROM;
-    const to = process.env.BACKUP_EMAIL_TO || process.env.RESEND_ORDER_NOTIFICATION_EMAIL || DEFAULT_TO;
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
     const executionTimeAmman = new Date(payload.completedAt).toLocaleString('ar-JO', {
       timeZone: 'Asia/Amman',
@@ -476,7 +527,8 @@ GHAZAL SYSTEM — Automated Backup Service
 </html>
     `.trim();
 
-    const response = await resend.emails.send({
+    const result = await sendWithResendFallback({
+      apiKey,
       from,
       to,
       subject,
@@ -484,13 +536,13 @@ GHAZAL SYSTEM — Automated Backup Service
       html: htmlContent,
     });
 
-    if (response.error) {
-      console.error('[Resend Backup Success Email Error]:', response.error);
-      return { success: false, error: response.error.message };
+    if (!result.success) {
+      console.error('[Resend Backup Success Email Error]:', result.error);
+      return { success: false, error: result.error };
     }
 
-    console.log(`[Resend Email Sent] Backup Success report sent to ${to} (ID: ${response.data?.id})`);
-    return { success: true, id: response.data?.id };
+    console.log(`[Resend Email Sent] Backup Success report sent to ${result.deliveredTo || to} (ID: ${result.id})`);
+    return { success: true, id: result.id };
   } catch (err: any) {
     console.error('[Resend Backup Success Email Exception]:', err?.message || err);
     return { success: false, error: err?.message || String(err) };
@@ -504,16 +556,11 @@ export async function sendBackupFailureEmail(
   payload: BackupFailureEmailPayload
 ): Promise<{ success: boolean; id?: string; error?: string }> {
   try {
-    const apiKey = process.env.RESEND_API_KEY;
+    const { apiKey, from, to, appUrl } = getEmailConfig(true);
     if (!apiKey) {
       console.warn('[Resend Email] RESEND_API_KEY is not configured. Backup failure alert email skipped.');
       return { success: false, error: 'RESEND_API_KEY is not configured' };
     }
-    const resend = new Resend(apiKey);
-
-    const from = process.env.BACKUP_EMAIL_FROM || process.env.RESEND_FROM_EMAIL || DEFAULT_FROM;
-    const to = process.env.BACKUP_EMAIL_TO || process.env.RESEND_ORDER_NOTIFICATION_EMAIL || DEFAULT_TO;
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
     const failTimeAmman = new Date(payload.failedAt).toLocaleString('ar-JO', {
       timeZone: 'Asia/Amman',
@@ -640,7 +687,8 @@ GHAZAL SYSTEM — Backup Failure Alert
 </html>
     `.trim();
 
-    const response = await resend.emails.send({
+    const result = await sendWithResendFallback({
+      apiKey,
       from,
       to,
       subject,
@@ -648,13 +696,13 @@ GHAZAL SYSTEM — Backup Failure Alert
       html: htmlContent,
     });
 
-    if (response.error) {
-      console.error('[Resend Backup Failure Email Error]:', response.error);
-      return { success: false, error: response.error.message };
+    if (!result.success) {
+      console.error('[Resend Backup Failure Email Error]:', result.error);
+      return { success: false, error: result.error };
     }
 
-    console.log(`[Resend Email Sent] Backup Failure alert sent to ${to} (ID: ${response.data?.id})`);
-    return { success: true, id: response.data?.id };
+    console.log(`[Resend Email Sent] Backup Failure alert sent to ${result.deliveredTo || to} (ID: ${result.id})`);
+    return { success: true, id: result.id };
   } catch (err: any) {
     console.error('[Resend Backup Failure Email Exception]:', err?.message || err);
     return { success: false, error: err?.message || String(err) };
@@ -668,16 +716,13 @@ export interface PasswordResetEmailPayload {
   expiresInMinutes?: number;
 }
 
-export async function sendPasswordResetCodeEmail(payload: PasswordResetEmailPayload): Promise<{ success: boolean; id?: string; error?: string }> {
+export async function sendPasswordResetCodeEmail(payload: PasswordResetEmailPayload): Promise<{ success: boolean; id?: string; error?: string; deliveredTo?: string }> {
   try {
-    const apiKey = process.env.RESEND_API_KEY;
+    const { apiKey, from, to: fallbackTo } = getEmailConfig(false);
     if (!apiKey) {
       console.warn('[Resend Email] RESEND_API_KEY is not configured. Reset email skipped.');
       return { success: false, error: 'RESEND_API_KEY is not configured' };
     }
-    const resend = new Resend(apiKey);
-    const from = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
-    const fallbackTo = process.env.RESEND_ORDER_NOTIFICATION_EMAIL || 'storeghazal0@gmail.com';
     const recipient = payload.to;
     const minutes = payload.expiresInMinutes || 15;
 
@@ -752,32 +797,21 @@ export async function sendPasswordResetCodeEmail(payload: PasswordResetEmailPayl
 </html>
     `.trim();
 
-    // 1. Try sending to requested admin recipient
-    let response = await resend.emails.send({
+    const result = await sendWithResendFallback({
+      apiKey,
       from,
       to: recipient,
       subject: `🔐 كود تعيين كلمة المرور: [ ${payload.code} ] - لوحة إدارة غزل`,
       html: htmlContent,
     });
 
-    // 2. If sandbox error occurs because recipient is outside verified domain, send to verified fallback
-    if (response.error && recipient !== fallbackTo) {
-      console.warn(`[Resend Notice] Direct send to ${recipient} encountered sandbox restriction, routing to verified fallback ${fallbackTo}`);
-      response = await resend.emails.send({
-        from,
-        to: fallbackTo,
-        subject: `🔐 كود تعيين كلمة المرور لحساب (${recipient}): [ ${payload.code} ] - غزل`,
-        html: htmlContent,
-      });
+    if (!result.success) {
+      console.error('[Resend Password Reset Error]:', result.error);
+      return { success: false, error: result.error };
     }
 
-    if (response.error) {
-      console.error('[Resend Password Reset Error]:', response.error);
-      return { success: false, error: response.error.message };
-    }
-
-    console.log(`[Resend Email Sent] Password reset code dispatched (ID: ${response.data?.id})`);
-    return { success: true, id: response.data?.id };
+    console.log(`[Resend Email Sent] Password reset code dispatched to ${result.deliveredTo || recipient} (ID: ${result.id})`);
+    return { success: true, id: result.id, deliveredTo: result.deliveredTo || recipient };
   } catch (err: any) {
     console.error('[Resend Password Reset Exception]:', err?.message || err);
     return { success: false, error: err?.message || String(err) };
@@ -805,16 +839,11 @@ export async function sendSystemResourceAlertEmail(
   payload: SystemResourceAlertEmailPayload
 ): Promise<{ success: boolean; id?: string; error?: string }> {
   try {
-    const apiKey = process.env.RESEND_API_KEY;
+    const { apiKey, from, to, appUrl } = getEmailConfig(false);
     if (!apiKey) {
       console.warn('[Resend] RESEND_API_KEY is not configured. Resource alert email skipped.');
       return { success: false, error: 'RESEND_API_KEY is not configured' };
     }
-    const resend = new Resend(apiKey);
-
-    const from = process.env.RESEND_FROM_EMAIL || DEFAULT_FROM;
-    const to = process.env.RESEND_ORDER_NOTIFICATION_EMAIL || DEFAULT_TO;
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.ghazal-mackup.com';
 
     const levelColor = 
       payload.alertLevel === 'EXCEEDED' ? '#be123c' :
@@ -917,20 +946,21 @@ export async function sendSystemResourceAlertEmail(
 </html>
     `.trim();
 
-    const response = await resend.emails.send({
+    const result = await sendWithResendFallback({
+      apiKey,
       from,
       to,
       subject: `🚨 [تنبيه موارد GHAZAL] ${payload.alertTitleAr}`,
       html: htmlContent,
     });
 
-    if (response.error) {
-      console.error('[Resend Resource Alert Error]:', response.error);
-      return { success: false, error: response.error.message };
+    if (!result.success) {
+      console.error('[Resend Resource Alert Error]:', result.error);
+      return { success: false, error: result.error };
     }
 
-    console.log(`[Resend Resource Alert Sent] Alert dispatched (ID: ${response.data?.id})`);
-    return { success: true, id: response.data?.id };
+    console.log(`[Resend Resource Alert Sent] Alert dispatched (ID: ${result.id})`);
+    return { success: true, id: result.id };
   } catch (err: any) {
     console.error('[Resend Resource Alert Exception]:', err?.message || err);
     return { success: false, error: err?.message || String(err) };

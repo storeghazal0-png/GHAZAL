@@ -42,7 +42,10 @@ import {
 } from '@/actions/pos';
 import { createOperatingExpense, createFinancialVoucher } from '@/actions/finance';
 import { recordCashierDrawerExpense } from '@/actions/settlements';
-import { getAllCustomers, getPrintingSettings, PrintingSettingsRecord } from '@/actions/admin-pos';
+import { getAllCustomers, getPrintingSettings } from '@/actions/admin-pos';
+import { normalizePrintingSettings, PrintingSettingsRecord } from '@/lib/printing-settings';
+import { ReceiptRenderData, renderReceiptHtmlDocument } from '@/lib/receipt-renderer';
+import { printReceiptHtmlDocument, UnifiedReceiptPreview } from '@/components/UnifiedReceiptPreview';
 import { getPOSActiveEmployees, switchCashierEmployee } from '@/actions/employees';
 import { verifyUnlockPassword } from '@/actions/auth';
 import ProductMainAccords, { AccordData } from './ProductMainAccords';
@@ -287,66 +290,9 @@ export function POSCashierWorkspace({
   const returnQueryInputRef = useRef<HTMLInputElement>(null);
   const lastScanRef = useRef<{ code: string; timestamp: number }>({ code: '', timestamp: 0 });
 
-  const [printingSettings, setPrintingSettings] = useState<PrintingSettingsRecord>(() => {
-    if (initialPrintingSettings) {
-      return {
-        printEngine: initialPrintingSettings.printEngine === 'windows' ? 'windows-normal' : (initialPrintingSettings.printEngine || 'windows-normal'),
-        receiptPaperWidth: initialPrintingSettings.receiptPaperWidth || '80mm',
-        receiptContentWidthMm: initialPrintingSettings.receiptContentWidthMm || (initialPrintingSettings.receiptPaperWidth === '58mm' ? 52 : 70),
-        receiptOffsetXmm: initialPrintingSettings.receiptOffsetXmm ?? 0,
-        receiptOffsetYmm: initialPrintingSettings.receiptOffsetYmm ?? 0,
-        receiptFontSize: initialPrintingSettings.receiptFontSize || 11,
-        receiptScale: initialPrintingSettings.receiptScale || 1,
-        printerName: initialPrintingSettings.printerName || 'XP-80C',
-        printerDriverName: initialPrintingSettings.printerDriverName || '',
-        printerPortName: initialPrintingSettings.printerPortName || '',
-        printerDpi: initialPrintingSettings.printerDpi || 203,
-        printableWidthDots: initialPrintingSettings.printableWidthDots || 576,
-        feedLines: initialPrintingSettings.feedLines ?? 4,
-        autoCutter: initialPrintingSettings.autoCutter !== false,
-        showShopLogo: initialPrintingSettings.showShopLogo !== false,
-        receiptHeader: initialPrintingSettings.receiptHeader || 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
-        shopSubtitle: initialPrintingSettings.shopSubtitle || 'غزل لمستحضرات التجميل والعناية الشخصية',
-        shopAddress: initialPrintingSettings.shopAddress || 'عين الباشا - شارع القدس',
-        shopPhone: initialPrintingSettings.shopPhone || '+962776299243',
-        receiptFooter: initialPrintingSettings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.',
-        showBarcodeOnReceipt: initialPrintingSettings.showBarcodeOnReceipt !== false,
-        labelPaperSize: initialPrintingSettings.labelPaperSize || '50x30mm',
-        labelShowPrice: initialPrintingSettings.labelShowPrice !== false,
-        labelShowShade: initialPrintingSettings.labelShowShade !== false,
-        labelShowBrand: initialPrintingSettings.labelShowBrand !== false,
-        autoPrintReceipt: initialPrintingSettings.autoPrintReceipt !== false
-      };
-    }
-    return {
-      printEngine: 'windows-normal',
-      receiptPaperWidth: '80mm',
-      receiptContentWidthMm: 70,
-      receiptOffsetXmm: 0,
-      receiptOffsetYmm: 0,
-      receiptFontSize: 11,
-      receiptScale: 1,
-      printerName: 'XP-80C',
-      printerDriverName: '',
-      printerPortName: '',
-      printerDpi: 203,
-      printableWidthDots: 576,
-      feedLines: 4,
-      autoCutter: true,
-      showShopLogo: true,
-      receiptHeader: 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
-      shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',
-      shopAddress: 'عين الباشا - شارع القدس',
-      shopPhone: '+962776299243',
-      receiptFooter: 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.',
-      showBarcodeOnReceipt: true,
-      labelPaperSize: '50x30mm',
-      labelShowPrice: true,
-      labelShowShade: true,
-      labelShowBrand: true,
-      autoPrintReceipt: true
-    };
-  });
+  const [printingSettings, setPrintingSettings] = useState<PrintingSettingsRecord>(() =>
+    normalizePrintingSettings(initialPrintingSettings)
+  );
 
   useEffect(() => {
     const api = (window as any).electronAPI;
@@ -420,18 +366,31 @@ export function POSCashierWorkspace({
         setActiveCashierName(savedCashier);
       }
       if (initialPrintingSettings) {
-        setPrintingSettings(prev => ({ ...prev, ...initialPrintingSettings }));
+        const normalized = normalizePrintingSettings(initialPrintingSettings);
+        setPrintingSettings(normalized);
         try {
-          localStorage.setItem('ghazal_pos_printing_settings', JSON.stringify(initialPrintingSettings));
+          localStorage.setItem('ghazal_pos_printing_settings', JSON.stringify(normalized));
         } catch (e) {}
       } else {
         const savedPrinting = localStorage.getItem('ghazal_pos_printing_settings');
         if (savedPrinting) {
           try {
-            setPrintingSettings(prev => ({ ...prev, ...JSON.parse(savedPrinting) }));
+            setPrintingSettings(normalizePrintingSettings(JSON.parse(savedPrinting)));
           } catch (e) {}
         }
       }
+      // Refresh authoritative printing settings from Supabase DB
+      getPrintingSettings()
+        .then((fresh) => {
+          if (fresh) {
+            const normalized = normalizePrintingSettings(fresh);
+            setPrintingSettings(normalized);
+            try {
+              localStorage.setItem('ghazal_pos_printing_settings', JSON.stringify(normalized));
+            } catch {}
+          }
+        })
+        .catch(() => {});
       localStorage.setItem('ghazal_pos_paired_device', 'true');
     } catch (e) {}
 
@@ -1049,7 +1008,8 @@ export function POSCashierWorkspace({
       if (matchingVariant) {
         handleAddVariantDirect(prod, matchingVariant);
         playBeep();
-        showToast(`تم مسح: ${prod.nameAr} (${matchingVariant.shade || matchingVariant.size})`);
+        const varLbl = matchingVariant.shade || matchingVariant.colorName || (matchingVariant.size && !['standard', 'standerd', 'default'].includes(String(matchingVariant.size).toLowerCase()) ? matchingVariant.size : 'قياسي');
+        showToast(`تم مسح: ${prod.nameAr} (${varLbl})`);
         return;
       }
     }
@@ -1080,9 +1040,65 @@ export function POSCashierWorkspace({
     }
   };
 
-  // Thermal Printer Direct & Web Print Handler
+  const buildPosReceiptData = useCallback((): ReceiptRenderData | null => {
+    if (!receiptData) return null;
+    const methodCode = String(receiptData.paymentMethod || 'CASH').toUpperCase();
+    const labelMap: Record<string, { ar: string; en: string }> = {
+      CASH: { ar: 'نقدي (كاش)', en: 'Cash' },
+      CARD: { ar: 'بطاقة (فيزا)', en: 'Card' },
+      WALLET: { ar: 'محفظة إلكترونية', en: 'E-Wallet' },
+      CREDIT: { ar: 'بيع آجل (ذمم)', en: 'Customer Credit' },
+    };
+    const pm = labelMap[methodCode] || labelMap.CASH;
+    return {
+      invoiceNumber: String(receiptData.invoiceNumber || receiptData.reference || '1'),
+      reference: String(receiptData.reference || receiptData.invoiceNumber || 'POS'),
+      createdAtIso: receiptData.createdAt ? new Date(receiptData.createdAt).toISOString() : new Date().toISOString(),
+      cashierName: String(receiptData.cashierName || activeCashierName || 'الكاشير'),
+      items: (receiptData.items || []).map((it: any) => {
+        const rawSize = String(it.size || '').trim();
+        const isPlaceholder = ['standard', 'standerd', 'default', 'سريع', 'عادي'].includes(rawSize.toLowerCase());
+        const vLbl = it.shade && it.shade !== 'كاش'
+          ? `درجة ${it.shade}`
+          : it.colorName
+            ? it.colorName
+            : (!isPlaceholder ? rawSize : undefined);
+        const qty = Number(it.quantity || 1);
+        const unit = Number(it.unitPrice || 0);
+        return {
+          name: String(it.name || ''),
+          variantLabel: vLbl,
+          quantity: qty,
+          unitPriceFils: unit,
+          lineTotalFils: Number(it.total || unit * qty),
+        };
+      }),
+      subtotalFils: Number(receiptData.subtotal || 0),
+      discountFils: Number(receiptData.discount || 0),
+      finalTotalFils: Number(receiptData.total || 0),
+      paymentMethodCode: methodCode,
+      paymentMethodLabelAr: pm.ar,
+      paymentMethodLabelEn: pm.en,
+      notes: receiptData.notes || (receiptData.paymentMethod === 'CREDIT' && receiptData.dueDate ? `استحقاق الذمة: ${receiptData.dueDate}` : undefined),
+    };
+  }, [receiptData, activeCashierName]);
+
+  // Thermal Printer Direct & Unified Web Print Handler
   const handlePrintReceipt = async () => {
     if (typeof document !== 'undefined' && document.fonts?.ready) await document.fonts.ready;
+    const renderData = buildPosReceiptData();
+
+    // 1. Unified Web Print (matches Live Preview 1:1 with 30px font, B&W logo & SVG Code 128 barcode)
+    if (printingSettings.printEngine === 'web-print' && renderData) {
+      const rendered = renderReceiptHtmlDocument(printingSettings, renderData);
+      const printed = await printReceiptHtmlDocument(rendered.documentHtml);
+      if (printed) {
+        showToast('تمت طباعة الفاتورة بالتنسيق الموحد بنجاح');
+        return;
+      }
+    }
+
+    // 2. Installed Desktop EXE thermal engines (windows-normal / windows-silent / escpos)
     if (typeof window !== 'undefined' && (window as any).electronAPI?.printReceipt && receiptData) {
       try {
         const payload = {
@@ -1104,6 +1120,8 @@ export function POSCashierWorkspace({
           paymentMethod: receiptData.paymentMethod || 'CASH',
           amountTenderedFils: receiptData.amountTendered,
           changeDueFils: receiptData.changeDue,
+          renderedHtml: renderData ? renderReceiptHtmlDocument(printingSettings, renderData).documentHtml : undefined,
+          settingsVersion: printingSettings.version,
           settings: printingSettings
         };
         const res = await (window as any).electronAPI.printReceipt(payload);
@@ -1112,8 +1130,14 @@ export function POSCashierWorkspace({
           return;
         }
       } catch (printErr) {
-        console.warn('Desktop thermal print fallback to window.print:', printErr);
+        console.warn('Desktop thermal print fallback to unified print:', printErr);
       }
+    }
+
+    if (renderData) {
+      const rendered = renderReceiptHtmlDocument(printingSettings, renderData);
+      const ok = await printReceiptHtmlDocument(rendered.documentHtml);
+      if (ok) return;
     }
     window.print();
   };
@@ -1148,22 +1172,23 @@ export function POSCashierWorkspace({
         return;
       }
 
-      // 3. Configurable POS Shortcuts (F1 - F12 or customized)
-      if (e.key === shortcuts.openSettings) {
+      // 3. Configurable POS Shortcuts (F1 - F12 or customized, case-insensitive)
+      const keyLower = e.key.toLowerCase();
+      if (keyLower === shortcuts.openSettings.toLowerCase()) {
         e.preventDefault();
         if (isSettingsModalOpen) closeModal();
         else openModal('settings');
         return;
       }
 
-      if (e.key === shortcuts.focusScanner) {
+      if (keyLower === shortcuts.focusScanner.toLowerCase()) {
         e.preventDefault();
         searchInputRef.current?.focus();
         showToast('تم توجيه المؤشر لقارئ الباركود');
         return;
       }
 
-      if (e.key === shortcuts.toggleFullscreen) {
+      if (keyLower === shortcuts.toggleFullscreen.toLowerCase()) {
         e.preventDefault();
         if (!document.fullscreenElement) {
           document.documentElement.requestFullscreen().catch(() => {});
@@ -1173,21 +1198,21 @@ export function POSCashierWorkspace({
         return;
       }
 
-      if (e.key === shortcuts.openReturns) {
+      if (keyLower === shortcuts.openReturns.toLowerCase()) {
         e.preventDefault();
         if (isReturnModalOpen) closeModal();
         else openModal('returns');
         return;
       }
 
-      if (e.key === shortcuts.addCustomItem) {
+      if (keyLower === shortcuts.addCustomItem.toLowerCase()) {
         e.preventDefault();
         if (isAddPosModalOpen) closeModal();
         else openModal('add-product');
         return;
       }
 
-      if (e.key === shortcuts.clearCart) {
+      if (keyLower === shortcuts.clearCart.toLowerCase()) {
         if (cart.length > 0) {
           e.preventDefault();
           if (confirm('هل أنت متأكد من تفريغ سلة المشتريات بالكامل؟')) {
@@ -1198,25 +1223,25 @@ export function POSCashierWorkspace({
         return;
       }
 
-      if (e.key === shortcuts.holdOrder) {
+      if (keyLower === shortcuts.holdOrder.toLowerCase()) {
         e.preventDefault();
         handleHoldRecallCart();
         return;
       }
 
-      if (e.key === shortcuts.checkout) {
+      if (keyLower === shortcuts.checkout.toLowerCase()) {
         e.preventDefault();
         handleCheckout();
         return;
       }
 
-      if (e.key === shortcuts.quickCash) {
+      if (keyLower === shortcuts.quickCash.toLowerCase()) {
         e.preventDefault();
         handleQuickCashCheckout();
         return;
       }
 
-      if (e.key === shortcuts.printReceipt) {
+      if (keyLower === shortcuts.printReceipt.toLowerCase()) {
         if (showReceiptModal) {
           e.preventDefault();
           handlePrintReceipt();
@@ -2459,17 +2484,17 @@ export function POSCashierWorkspace({
       }
     };
 
-    // Automatic check: if disconnected, save locally without any delay!
-    if (!isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    // Automatic check: if browser is genuinely offline, save locally without delay
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
       processLocallyAsOffline();
       return;
     }
 
     startTransition(async () => {
       try {
-        // Enforce a strict 2.5s network timeout so cashier never freezes or hangs if connection drops
+        // Allow enough time for Supabase PostgreSQL transaction & sequence allocation
         const timeoutPromise = new Promise<{ success: false; error: string; isNetworkTimeout?: boolean }>((resolve) =>
-          setTimeout(() => resolve({ success: false, error: 'TIMEOUT', isNetworkTimeout: true }), 2500)
+          setTimeout(() => resolve({ success: false, error: 'TIMEOUT', isNetworkTimeout: true }), 15000)
         );
 
         const res: any = await Promise.race([
@@ -2478,6 +2503,7 @@ export function POSCashierWorkspace({
         ]);
 
         if (res.success) {
+          setIsOnline(true);
           setCheckoutResult(res);
           setReceiptData(res);
           setShowReceiptModal(true);
@@ -2509,7 +2535,7 @@ export function POSCashierWorkspace({
           addSaleToLocalHistory(historyEntry);
 
           playBeep();
-          showToast(`تم إصدار الفاتورة رقم ${res.reference} بنجاح`);
+          showToast(`تم إصدار الفاتورة رقم #${res.invoiceNumber || res.reference} بنجاح`);
           if (autoPrintEnabled) {
             setTimeout(() => handlePrintReceipt(), 350);
           }
@@ -2519,8 +2545,12 @@ export function POSCashierWorkspace({
             setCreditNotes('');
           }
         } else {
-          // If timeout, network cut, or fetch failure -> seamlessly convert to offline sale!
-          if (res.isNetworkTimeout || (res.error && (res.error.includes('fetch') || res.error.includes('network') || res.error.includes('connect') || res.error.includes('TIMEOUT')))) {
+          // Only fall back to offline queue when browser/network actually disconnected
+          const netErr = res.isNetworkTimeout || (res.error && (res.error.includes('fetch') || res.error.includes('network') || res.error.includes('connect') || res.error.includes('TIMEOUT')));
+          if (netErr && typeof navigator !== 'undefined' && !navigator.onLine) {
+            setIsOnline(false);
+            processLocallyAsOffline();
+          } else if (res.isNetworkTimeout) {
             setIsOnline(false);
             processLocallyAsOffline();
           } else {
@@ -2528,8 +2558,9 @@ export function POSCashierWorkspace({
           }
         }
       } catch (err: any) {
-        // Any socket/network exception -> seamlessly convert to offline sale!
-        setIsOnline(false);
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setIsOnline(false);
+        }
         processLocallyAsOffline();
       }
     });
@@ -2714,24 +2745,6 @@ export function POSCashierWorkspace({
                   <Banknote className="w-3.5 h-3.5 text-pink-400" />
                   <span>سحب مصروف من الدرج</span>
                 </button>
-
-                <Link
-                  href="/pos/orders"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 text-zinc-900 border border-zinc-300 text-xs font-bold transition shadow-xs"
-                  title="عرض وإدارة طلبات المتجر الإلكتروني المعتمدة وحالاتها"
-                >
-                  <Layers className="w-3.5 h-3.5 text-zinc-700" />
-                  <span>طلبات المتجر</span>
-                </Link>
-
-                <Link
-                  href="/pos/deliveries"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 text-xs font-bold transition shadow-xs"
-                  title="عرض طلبيات شركة التوصيل والشحنات وإرسال المندوبين"
-                >
-                  <Truck className="w-3.5 h-3.5 text-purple-600" />
-                  <span>طلبيات شركة التوصيل</span>
-                </Link>
               </div>
             </div>
 
@@ -2840,7 +2853,7 @@ export function POSCashierWorkspace({
                               {v.colorHex && (
                                 <span className="w-3 h-3 rounded-full border border-zinc-300 shrink-0" style={{ backgroundColor: v.colorHex }} />
                               )}
-                              <span>{v.shade || v.size || 'قياسي'}</span>
+                              <span>{v.shade || v.colorName || (v.size && !['standard', 'standerd', 'default'].includes(String(v.size).toLowerCase()) ? v.size : 'منتج بسيط')}</span>
                             </div>
                           </td>
                           <td className="py-2.5 px-3 font-black text-zinc-900 font-mono">
@@ -2932,19 +2945,18 @@ export function POSCashierWorkspace({
                 <span>{isWideCart ? 'عرض متوازن' : 'توسيع السلة'}</span>
               </button>
 
-              {/* Hold / Recall Cart F6 */}
+              {/* Hold / Recall Cart */}
               <button
                 type="button"
                 onClick={handleHoldRecallCart}
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition cursor-pointer"
-                title="تعليق أو استرجاع الفاتورة (F6)"
+                title={`تعليق أو استرجاع الفاتورة (${shortcuts.holdOrder})`}
               >
                 <Clock className="w-3.5 h-3.5 text-amber-400" />
                 <span className="hidden sm:inline">{heldCart && heldCart.length > 0 ? 'استرجاع الفاتورة' : 'تعليق'}</span>
-                <span className="text-[10px] font-mono opacity-70">F6</span>
               </button>
 
-              {/* Clear Cart F8 */}
+              {/* Clear Cart */}
               {cart.length > 0 && (
                 <button
                   type="button"
@@ -2954,11 +2966,11 @@ export function POSCashierWorkspace({
                       showToast('تم تفريغ السلة');
                     }
                   }}
-                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-bold bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 transition cursor-pointer"
-                  title="تفريغ السلة (F8)"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 transition cursor-pointer"
+                  title={`تفريغ السلة (${shortcuts.clearCart})`}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span className="text-[10px] font-mono">F8</span>
+                  <span className="hidden sm:inline">تفريغ</span>
                 </button>
               )}
             </div>
@@ -3037,9 +3049,9 @@ export function POSCashierWorkspace({
                           {item.name}
                         </h4>
                         <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500 font-mono mt-0.5">
-                          {(item.shade || item.size) && (
+                          {((item.shade || item.colorName) || (item.size && !['standard', 'standerd', 'default'].includes(String(item.size).toLowerCase()))) && (
                             <span className="inline-block bg-zinc-100 text-zinc-700 px-1.5 py-0.2 rounded font-sans font-medium">
-                              {item.shade || item.size}
+                              {item.shade || item.colorName || item.size}
                             </span>
                           )}
                           {item.sku && <span>SKU: {item.sku}</span>}
@@ -3297,6 +3309,7 @@ export function POSCashierWorkspace({
             <button
               onClick={handleCheckout}
               disabled={isPending || cart.length === 0}
+              title={`إتمام عملية البيع (${shortcuts.checkout})`}
               className="w-full text-white font-black py-3.5 rounded-2xl transition-all shadow-lg disabled:opacity-50 text-sm flex items-center justify-center gap-2 active:scale-98 bg-black hover:bg-zinc-800 cursor-pointer"
             >
               {isPending ? (
@@ -3304,12 +3317,12 @@ export function POSCashierWorkspace({
               ) : paymentMethod === 'CREDIT' ? (
                 <>
                   <Clock className="w-4 h-4 text-amber-300" />
-                  <span>تأكيد تسجيل الفاتورة في البيع الآجل [F4]</span>
+                  <span>تأكيد تسجيل الفاتورة في البيع الآجل</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>إتمام عملية البيع وطباعة الفاتورة [F4]</span>
+                  <span>إتمام عملية البيع وطباعة الفاتورة</span>
                 </>
               )}
             </button>
@@ -3368,7 +3381,7 @@ export function POSCashierWorkspace({
                         />
                       )}
                       <span className="font-bold text-zinc-900 text-xs">
-                        {v.shade || v.size}
+                        {v.shade || v.colorName || (v.size && !['standard', 'standerd', 'default'].includes(String(v.size).toLowerCase()) ? v.size : 'منتج بسيط')}
                       </span>
                     </div>
                     {v.colorName && (
@@ -3939,182 +3952,37 @@ export function POSCashierWorkspace({
               </button>
             </div>
 
-            {/* Visual 80mm/58mm Thermal Receipt Preview (Exact Receipt Output) */}
-            <div
-              id="thermal-receipt-printable"
-              style={{ width: `min(100%, ${(printingSettings.receiptContentWidthMm || (printingSettings.receiptPaperWidth === '58mm' ? 52 : 72)) * 3.78}px)`, marginInline: 'auto' }}
-              className="w-full bg-white border border-zinc-300 p-4 rounded-xl shadow-inner font-mono text-[11px] text-zinc-900 space-y-2 select-text"
-            >
-              {/* Receipt Header & Logo */}
-              <div className="text-center space-y-1">
-                {printingSettings.showShopLogo && (
-                  <img
-                    src="/logo.png"
-                    alt="GHAZAL Logo"
-                    className="h-10 mx-auto object-contain mb-1"
-                  />
-                )}
-                <h2 className="font-bold text-sm tracking-wider">{printingSettings.receiptHeader || 'محل غزل للمكياج والعناية'}</h2>
-                <p className="text-[10px] text-zinc-600">{printingSettings.shopAddress || 'عين الباشا - شارع القدس'}</p>
-                <p className="text-[10px] text-zinc-600">هاتف: <span dir="ltr">{printingSettings.shopPhone || '+962776299243'}</span></p>
-              </div>
-
-              {/* Invoice Meta */}
-              <div className="border-t border-b border-dashed border-zinc-400 py-1.5 space-y-0.5 text-[10px]">
-                <div className="flex justify-between">
-                  <span>رقم الفاتورة:</span>
-                  <span className="font-bold">{receiptData.invoiceNumber || receiptData.reference}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>المرجع:</span>
-                  <span className="font-mono">{receiptData.reference}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>التاريخ والوقت:</span>
-                  <span>{new Date(receiptData.createdAt || Date.now()).toLocaleDateString('ar-JO-u-nu-latn')} {new Date(receiptData.createdAt || Date.now()).toLocaleTimeString('ar-JO-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>الكاشير:</span>
-                  <span>{receiptData.cashierName || activeCashierName}</span>
-                </div>
-                {receiptData.customerName && receiptData.customerName !== 'عميل نقدي' && (
-                  <div className="flex justify-between font-bold text-zinc-900">
-                    <span>العميل:</span>
-                    <span>{receiptData.customerName}</span>
-                  </div>
-                )}
-                {receiptData.customerPhone && (
-                  <div className="flex justify-between">
-                    <span>الهاتف:</span>
-                    <span dir="ltr">{receiptData.customerPhone}</span>
-                  </div>
-                )}
-                {receiptData.paymentMethod === 'CREDIT' && receiptData.dueDate && (
-                  <div className="flex justify-between font-bold text-amber-800 bg-amber-50 px-1 rounded">
-                    <span>استحقاق الذمة:</span>
-                    <span>{receiptData.dueDate}</span>
-                  </div>
-                )}
-                {receiptData.notes && (
-                  <div className="flex justify-between font-bold text-zinc-800 bg-zinc-50 px-1.5 py-0.5 rounded border border-zinc-200">
-                    <span>ملاحظات:</span>
-                    <span className="text-right">{receiptData.notes}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Items Table */}
-              <div>
-                <table className="w-full text-right border-collapse text-[10px]">
-                  <thead>
-                    <tr className="border-b border-zinc-300 text-zinc-700 font-bold">
-                      <th className="py-1">الصنف</th>
-                      <th className="py-1 text-center">الكمية</th>
-                      <th className="py-1 text-left">الإجمالي</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-200">
-                    {(receiptData.items || []).map((it: any, idx: number) => (
-                      <tr key={idx} className="py-1">
-                        <td className="py-1">
-                          <p className="font-bold leading-tight">{it.name}</p>
-                          {(it.shade || it.size) && it.shade !== 'كاش' && it.size !== 'سريع' && (
-                            <span className="text-[9px] text-zinc-500">
-                              {it.shade ? `درجة ${it.shade}` : it.size}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-1 text-center font-bold">{it.quantity}</td>
-                        <td className="py-1 text-left font-bold" dir="ltr">
-                          {((it.total || (it.unitPrice * it.quantity)) / 1000).toFixed(3)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Financial Totals */}
-              <div className="border-t border-dashed border-zinc-400 pt-1.5 space-y-1 text-[11px]">
-                <div className="flex justify-between">
-                  <span>المجموع الفرعي:</span>
-                  <span dir="ltr">{((receiptData.subtotal || 0) / 1000).toFixed(3)} د.أ</span>
-                </div>
-                {receiptData.discount > 0 && (
-                  <div className="flex justify-between text-rose-700">
-                    <span>الخصم:</span>
-                    <span dir="ltr">-{((receiptData.discount || 0) / 1000).toFixed(3)} د.أ</span>
-                  </div>
-                )}
-                {receiptData.taxAmount > 0 && (
-                  <div className="flex justify-between text-[10px] text-zinc-600">
-                    <span>ضريبة المبيعات:</span>
-                    <span dir="ltr">{((receiptData.taxAmount || 0) / 1000).toFixed(3)} د.أ</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-sm font-black border-t-2 border-b-2 border-zinc-900 py-1">
-                  <span>المجموع النهائي:</span>
-                  <span dir="ltr">{((receiptData.total || 0) / 1000).toFixed(3)} د.أ</span>
-                </div>
-
-                <div className="flex justify-between text-[10px] pt-1">
-                  <span>طريقة الدفع:</span>
-                  <span className="font-bold">
-                    {receiptData.paymentMethod === 'CREDIT'
-                      ? 'بيع آجل (ذمم)'
-                      : receiptData.paymentMethod === 'WALLET'
-                      ? 'محفظة إلكترونية'
-                      : receiptData.paymentMethod === 'CARD'
-                      ? 'بطاقة (فيزا)'
-                      : 'نقدي (كاش)'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Store Policy & Dynamic Receipt Footer */}
-              <div className="border-t border-dashed border-zinc-300 pt-2 text-center text-[9px] text-zinc-600 space-y-1">
-                {(printingSettings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.')
-                  .split('\n')
-                  .filter(Boolean)
-                  .map((line, idx) => (
-                    <p key={idx} className={idx === 0 ? "font-bold text-zinc-800 text-[10px]" : "text-zinc-600 leading-tight"}>
-                      {line}
-                    </p>
-                  ))}
-              </div>
-
-              {/* Scannable Invoice Barcode for Return & Exchange (Code 128) */}
-              {printingSettings.showBarcodeOnReceipt && (
-                <div className="border-t border-dashed border-zinc-400 pt-2 text-center flex flex-col items-center">
-                  <BarcodeSvg 
-                    value={receiptData.reference || receiptData.invoiceNumber || 'GHAZAL-POS'} 
-                    height={54} 
-                    barHeight={36} 
-                    showText={true} 
-                  />
-                </div>
+            {/* Visual 80mm/58mm Thermal Receipt Preview (Unified 1:1 Renderer) */}
+            <div id="thermal-receipt-printable" className="w-full flex justify-center">
+              {buildPosReceiptData() && (
+                <UnifiedReceiptPreview
+                  settings={printingSettings}
+                  data={buildPosReceiptData()!}
+                  previewZoom={0.85}
+                  showPaperGuide={false}
+                />
               )}
             </div>
 
-            {/* Prompt Actions: Print (F9) vs No Receipt (Esc) */}
+            {/* Prompt Actions: Print vs No Receipt */}
             <div className="w-full grid grid-cols-2 gap-3 pt-5 mt-2 border-t border-zinc-100">
               <button
                 type="button"
                 onClick={() => handlePrintReceipt()}
-                className="bg-black hover:bg-zinc-800 text-white font-extrabold py-3 px-4 rounded-xl text-sm transition shadow-md flex items-center justify-center gap-2 active:scale-95"
+                title={`طباعة فاتورة (${shortcuts.printReceipt})`}
+                className="bg-black hover:bg-zinc-800 text-white font-extrabold py-3 px-4 rounded-xl text-sm transition shadow-md flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
                 <span>طباعة فاتورة</span>
-                <kbd className="bg-black/20 text-white px-1.5 py-0.5 rounded text-[10px] font-mono">F9</kbd>
               </button>
 
               <button
                 type="button"
                 onClick={() => { setShowReceiptModal(false); searchInputRef.current?.focus(); }}
-                className="bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-extrabold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center gap-2 active:scale-95"
+                title="إغلاق بدون طباعة (Esc)"
+                className="bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-extrabold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
               >
                 <span>بدون فاتورة</span>
-                <kbd className="bg-zinc-300 text-zinc-700 px-1.5 py-0.5 rounded text-[10px] font-mono">Esc</kbd>
               </button>
             </div>
           </div>
@@ -5554,7 +5422,8 @@ export function POSCashierWorkspace({
                 <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50 space-y-3">
                   <h4 className="font-black text-amber-900">محرك الطباعة وتشخيص جهاز Windows</h4>
                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                     <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'windows-normal' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'windows-normal' || printingSettings.printEngine === 'windows' ? 'bg-zinc-900 text-white' : 'bg-white'}`}>Windows Normal</button>
+                     <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'web-print' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'web-print' ? 'bg-[#E6007E] text-white' : 'bg-white'}`}>Web Print (1:1)</button>
+                     <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'windows-normal' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'windows-normal' || (printingSettings.printEngine as string) === 'windows' ? 'bg-zinc-900 text-white' : 'bg-white'}`}>Windows Normal</button>
                      <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'windows-silent' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'windows-silent' ? 'bg-zinc-700 text-white' : 'bg-white'}`}>Windows Silent</button>
                     <button type="button" onClick={() => setPrintingSettings(s => ({ ...s, printEngine: 'escpos' }))} className={`rounded-xl border p-2 font-bold ${printingSettings.printEngine === 'escpos' ? 'bg-emerald-700 text-white' : 'bg-white'}`}>ESC/POS Raster</button>
                   </div>
@@ -6434,7 +6303,7 @@ export function POSCashierWorkspace({
             overflow: visible !important;
             transform: none !important;
             zoom: 1 !important;
-            font-size: ${printingSettings.receiptFontSize || 11}px !important;
+            font-size: ${printingSettings.receiptFontSize || 30}px !important;
           }
           body * {
             visibility: hidden !important;
@@ -6447,7 +6316,7 @@ export function POSCashierWorkspace({
             left: ${printingSettings.receiptOffsetXmm || 0}mm !important;
             top: ${printingSettings.receiptOffsetYmm || 0}mm !important;
             direction: rtl !important;
-            width: ${printingSettings.receiptContentWidthMm || (printingSettings.receiptPaperWidth === '58mm' ? 52 : 72)}mm !important;
+            width: ${printingSettings.receiptContentWidthMm || (printingSettings.receiptPaperWidth === '58mm' ? 52 : 72.1)}mm !important;
             max-width: ${printingSettings.receiptPaperWidth === '58mm' ? '58mm' : '80mm'} !important;
             margin: 0 !important;
             margin-inline: auto !important;
@@ -6457,10 +6326,10 @@ export function POSCashierWorkspace({
             overflow: visible !important;
             transform: none !important;
             zoom: 1 !important;
-            font-size: ${(printingSettings.receiptFontSize || 11) * (printingSettings.receiptScale || 1)}px !important;
+            font-size: ${(printingSettings.receiptFontSize || 30) * (printingSettings.receiptScale || 1)}px !important;
             background: #ffffff !important;
             color: #000000 !important;
-            font-family: monospace, 'Courier New', Courier, monospace !important;
+            font-family: '${printingSettings.fontFamily || 'Arial'}', Arial, Tahoma, sans-serif !important;
             border: none !important;
             box-shadow: none !important;
           }

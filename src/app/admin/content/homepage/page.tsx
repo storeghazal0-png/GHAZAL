@@ -6,6 +6,9 @@ import { prisma } from '@/lib/db';
 import { getHeroSlides, getHeroCarouselSettings, getStoreLocationSettings } from '@/actions/homepage-cms';
 import { CMSHomepageForm } from '@/components/CMSHomepageForm';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export default async function AdminCMSHomepagePage() {
   const session = await requireAuth();
   await requirePermission('manage:settings'); // Enforce admin settings permission

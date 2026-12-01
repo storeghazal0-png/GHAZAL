@@ -13,10 +13,10 @@ export default async function Layout({
 }) {
   const session = await requirePOSAuth();
   const permissions = await getEmployeePermissions(session.employeeId);
+  const roleName = session.employee?.role?.name ? session.employee.role.name.toUpperCase() : '';
+  const isAdminOrCashier = roleName === 'ADMIN' || roleName === 'SUPER ADMIN' || roleName === 'CASHIER';
 
-  const showCounter = permissions.includes('pos:access');
-  const showReport = permissions.includes('pos:access') || permissions.includes('manage:settings');
-  const showOrders = permissions.includes('pos:access') || permissions.includes('manage:orders');
+  const showOrders = isAdminOrCashier || permissions.includes('pos:access') || permissions.includes('manage:orders');
 
   return (
     <div className="h-screen bg-[#F2F2F2] flex flex-col font-sans overflow-hidden" dir="rtl">
@@ -61,15 +61,13 @@ export default async function Layout({
 
       {/* Modern POS Bottom Navigation Bar - Formal Monochrome */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-zinc-300 shadow-xl flex justify-around items-center h-16 px-2 z-20 shrink-0">
-        {showCounter && (
-          <Link
-            href="/pos/cashier"
-            className="flex flex-col items-center justify-center text-zinc-700 hover:text-black transition-colors w-full py-1 text-center group"
-          >
-            <ShoppingBag className="w-5 h-5 mb-1 group-hover:scale-110 transition-transform text-black" />
-            <span className="text-[11px] font-bold">كاشير البيع</span>
-          </Link>
-        )}
+        <Link
+          href="/pos/cashier"
+          className="flex flex-col items-center justify-center text-zinc-800 hover:text-[#E6007E] transition-colors w-full py-1 text-center group"
+        >
+          <ShoppingBag className="w-5 h-5 mb-1 group-hover:scale-110 transition-transform text-[#E6007E]" />
+          <span className="text-[11px] font-black">كاشير البيع</span>
+        </Link>
 
         <Link
           href="/pos/returns"

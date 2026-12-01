@@ -28,7 +28,7 @@ export default function POSDownloadPage() {
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#E6007E]/20 border border-[#E6007E]/40 text-[#E6007E] text-xs font-bold mb-4 shadow-xs">
             <Sparkles className="w-4 h-4" />
-            <span>الإصدار الرسمي v1.0.0 — مخصص لمحل غزل (عين الباشا)</span>
+            <span>الإصدار الرسمي v1.2.0 — مخصص لمحل غزل (عين الباشا)</span>
           </div>
 
           <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight font-heading mb-4">

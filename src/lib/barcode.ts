@@ -1,5 +1,5 @@
 // Code 128 (Subset B) Standard Barcode Generator
-// Produces 100% standard, laser-scannable Code 128 barcodes in SVG format
+// Produces 100% standard, laser-scannable Code 128 barcodes with preserved quiet zones
 
 const PATTERNS: string[] = [
   '212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213',
@@ -20,9 +20,14 @@ export interface BarcodeBar {
   width: number;
 }
 
-export function encodeCode128B(rawText: string): { bars: BarcodeBar[]; totalWidth: number; validText: string } {
-  // Filter ASCII 32 to 126
-  const validText = rawText.replace(/[^\x20-\x7E]/g, '') || '0000';
+export function encodeCode128B(
+  rawText: string,
+  quietZoneModules: number = 10
+): { bars: BarcodeBar[]; totalWidth: number; validText: string; quietZone: number } {
+  const quietZone = Math.max(10, Math.min(24, Math.round(quietZoneModules || 10)));
+  // Filter ASCII 32 to 126 deterministically (never random)
+  const sanitized = String(rawText || '').trim().replace(/[^\x20-\x7E]/g, '');
+  const validText = sanitized || '0';
   const codes: number[] = [104]; // Start Code B
   let checksum = 104;
 
@@ -38,7 +43,7 @@ export function encodeCode128B(rawText: string): { bars: BarcodeBar[]; totalWidt
   const patterns = codes.map(c => PATTERNS[c] || PATTERNS[0]).join('');
 
   const bars: BarcodeBar[] = [];
-  let currentX = 10; // Quiet zone
+  let currentX = quietZone;
   let isBar = true;
 
   for (let i = 0; i < patterns.length; i++) {
@@ -50,6 +55,38 @@ export function encodeCode128B(rawText: string): { bars: BarcodeBar[]; totalWidt
     isBar = !isBar;
   }
 
-  const totalWidth = currentX + 10; // End quiet zone
-  return { bars, totalWidth, validText };
+  const totalWidth = currentX + quietZone;
+  return { bars, totalWidth, validText, quietZone };
+}
+
+export interface Code128SvgMarkupOptions {
+  value: string;
+  barHeightPx?: number;
+  widthPercent?: number;
+  quietZoneModules?: number;
+}
+
+export function generateCode128BarsSvgMarkup({
+  value,
+  barHeightPx = 48,
+  widthPercent = 92,
+  quietZoneModules = 12,
+}: Code128SvgMarkupOptions): { svgMarkup: string; validText: string; totalWidth: number } {
+  const { bars, totalWidth, validText } = encodeCode128B(value, quietZoneModules);
+  const safeHeight = Math.max(20, Math.min(140, Math.round(barHeightPx)));
+  const safeWidthPct = Math.max(40, Math.min(100, Math.round(widthPercent)));
+
+  const rects = bars
+    .map(
+      (b) =>
+        `<rect x="${b.x}" y="0" width="${b.width}" height="${safeHeight}" fill="#000000" />`
+    )
+    .join('');
+
+  const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalWidth} ${safeHeight}" width="${safeWidthPct}%" height="${safeHeight}px" preserveAspectRatio="none" shape-rendering="crispEdges" style="display:block;margin:0 auto;background:#FFFFFF;">` +
+    `<rect width="${totalWidth}" height="${safeHeight}" fill="#FFFFFF" />` +
+    rects +
+    `</svg>`;
+
+  return { svgMarkup, validText, totalWidth };
 }

@@ -19,17 +19,17 @@ export class ThermalPrinterService {
 
   public static async printThermalReceipt(payload: PrintReceiptPayload, printerName?: string, silent = true, forcePageSize = false): Promise<{ success: boolean; error?: string }> {
     const settings = payload.settings || {};
-    const paperMm = settings.receiptPaperWidth === '58mm' ? 58 : 80;
-    const defaultContentMm = paperMm === 58 ? 52 : 70;
+    const paperMm = Number((settings as any).receiptWidthMm) || (settings.receiptPaperWidth === '58mm' ? 58 : 80);
+    const defaultContentMm = paperMm <= 60 ? 48 : 72.1;
     const contentMm = Math.max(30, Math.min(paperMm, Number(settings.receiptContentWidthMm) || defaultContentMm));
-    const fontSize = Math.max(7, Math.min(18, Number(settings.receiptFontSize) || 11));
+    const fontSize = Math.max(10, Math.min(60, Number(settings.receiptFontSize) || 30));
     const footerLines = (settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.')
       .split('\n').filter(Boolean);
     const showLogo = settings.showShopLogo !== false;
     const rows = payload.items.map((item) => `
       <tr><td><div class="bold">${escapeHtml(item.name)}</div>${item.shade && item.shade !== 'كاش' && item.shade !== 'Standard' ? `<div class="shade">درجة: ${escapeHtml(item.shade)}</div>` : ''}</td>
       <td class="quantity">${escapeHtml(item.quantity)}</td><td class="amount">${(item.totalFils / 1000).toFixed(3)}</td></tr>`).join('');
-    const html = `<!doctype html><html lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    const html = payload.renderedHtml || `<!doctype html><html lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <style>
         @page { size: ${paperMm}mm auto; margin: 0; }
         * { box-sizing: border-box; }
@@ -78,7 +78,7 @@ export class ThermalPrinterService {
         try {
           await printWindow.webContents.executeJavaScript('document.fonts.ready.then(() => Promise.all(Array.from(document.images).map(i => i.decode().catch(() => {}))))');
           await printWindow.webContents.executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
-          const metrics = await printWindow.webContents.executeJavaScript(`(() => { const r=document.getElementById('receipt').getBoundingClientRect(); return { height: Math.ceil(document.documentElement.scrollHeight), width: Math.ceil(r.width) }; })()`);
+          const metrics = await printWindow.webContents.executeJavaScript(`(() => { const r = document.querySelector('.ghazal-thermal-receipt') || document.getElementById('receipt') || document.body; const rect = r.getBoundingClientRect(); return { height: Math.ceil(document.documentElement.scrollHeight), width: Math.ceil(rect.width) }; })()`);
           const heightMicrons = Math.max(50000, Math.ceil(metrics.height * 25400 / 96 + 8000));
           const printOptions: Electron.WebContentsPrintOptions = { silent, printBackground: true, deviceName: printerName || '', margins: { marginType: 'none' }, header: '', footer: '' };
           if (forcePageSize) printOptions.pageSize = { width: Math.round(paperMm * 1000), height: heightMicrons };

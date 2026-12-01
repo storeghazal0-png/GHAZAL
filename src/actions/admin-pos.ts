@@ -1,8 +1,13 @@
 'use server';
 
 import { prisma } from '@/lib/db';
-import { requirePermission } from '@/lib/dal';
+import { requireAdmin, requirePermission } from '@/lib/dal';
 import { revalidatePath } from 'next/cache';
+import {
+  DEFAULT_PRINTING_SETTINGS,
+  normalizePrintingSettings,
+  type PrintingSettingsRecord,
+} from '@/lib/printing-settings';
 
 // ====================================================================
 // RESILIENT CUSTOMERS REGISTRY (سجل العملاء والمشتريات)
@@ -470,115 +475,339 @@ export async function deletePromotion(id: string) {
 // ====================================================================
 // RESILIENT & DATABASE-PERSISTED PRINTING & LABEL SETTINGS (إعدادات الإيصالات والملصقات)
 // ====================================================================
-export interface PrintingSettingsRecord {
-  printEngine: 'windows' | 'windows-normal' | 'windows-silent' | 'escpos';
-  receiptPaperWidth: '80mm' | '58mm';
-  receiptContentWidthMm: number;
-  receiptOffsetXmm: number;
-  receiptOffsetYmm: number;
-  receiptFontSize: number;
-  receiptScale: number;
-  printerName: string;
-  printerDriverName?: string;
-  printerPortName?: string;
-  printerDpi: number;
-  printableWidthDots: number;
-  feedLines: number;
-  autoCutter: boolean;
-  showShopLogo: boolean;
-  receiptHeader: string;
-  shopSubtitle?: string;
-  shopAddress?: string;
-  shopPhone?: string;
-  receiptFooter: string;
-  showBarcodeOnReceipt: boolean;
-  labelPaperSize: '50x30mm' | '40x25mm' | '60x40mm';
-  labelShowPrice: boolean;
-  labelShowShade: boolean;
-  labelShowBrand: boolean;
-  autoPrintReceipt?: boolean;
+export interface PrintingAuditLogEntry {
+  id: string;
+  version: number;
+  action:
+    | 'UPDATE'
+    | 'RESTORE_DEFAULT'
+    | 'ROLLBACK_LAST_GOOD'
+    | 'ROLLBACK_VERSION'
+    | 'IMPORT_JSON'
+    | 'CONFIRM_PRINT_SUCCESS'
+    | 'ROLLBACK_CONFIRMED_GOOD';
+  adminId: string;
+  adminName: string;
+  changedKeys: string[];
+  summaryAr: string;
+  snapshot: PrintingSettingsRecord;
+  createdAt: string;
 }
 
-const defaultPrintingSettings: PrintingSettingsRecord = {
-  printEngine: 'windows-normal',
-  receiptPaperWidth: '80mm',
-  receiptContentWidthMm: 70,
-  receiptOffsetXmm: 0,
-  receiptOffsetYmm: 0,
-  receiptFontSize: 30,
-  receiptScale: 1,
-  printerName: 'XP-80C',
-  printerDriverName: '',
-  printerPortName: '',
-  printerDpi: 203,
-  printableWidthDots: 576,
-  feedLines: 4,
-  autoCutter: true,
-  showShopLogo: true,
-  receiptHeader: 'محل غزل للمكياج والعناية',
-  shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',
-  shopAddress: 'عين الباشا - شارع القدس',
-  shopPhone: '+962776299243',
-  receiptFooter: 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.',
-  showBarcodeOnReceipt: true,
-  labelPaperSize: '50x30mm',
-  labelShowPrice: true,
-  labelShowShade: true,
-  labelShowBrand: true,
-  autoPrintReceipt: true
-};
+const PRINTING_SETTINGS_KEY = 'ghazal_printing_settings';
+const PRINTING_LAST_GOOD_KEY = 'ghazal_printing_settings_last_good';
+const PRINTING_LAST_CONFIRMED_KEY = 'ghazal_printing_settings_last_confirmed_good';
+const PRINTING_AUDIT_LOG_KEY = 'ghazal_printing_audit_log';
+
+function computeChangedPrintingKeys(
+  prev: PrintingSettingsRecord,
+  next: PrintingSettingsRecord
+): string[] {
+  const keys = new Set<string>([...Object.keys(prev), ...Object.keys(next)]);
+  const changed: string[] = [];
+  for (const k of keys) {
+    if (k === 'version' || k === 'updatedAt' || k === 'updatedBy') continue;
+    if (JSON.stringify((prev as any)[k]) !== JSON.stringify((next as any)[k])) {
+      changed.push(k);
+    }
+  }
+  return changed;
+}
+
+function revalidatePrintingRoutes() {
+  try {
+    revalidatePath('/admin/settings/printing');
+    revalidatePath('/admin/pos/printing');
+    revalidatePath('/admin/settlements');
+    revalidatePath('/pos/cashier');
+    revalidatePath('/pos', 'layout');
+  } catch {}
+}
 
 export async function getPrintingSettings(): Promise<PrintingSettingsRecord> {
   try {
     const setting = await prisma.siteSettings.findUnique({
-      where: { key: 'ghazal_printing_settings' }
+      where: { key: PRINTING_SETTINGS_KEY }
     });
     if (setting?.value) {
       const parsed = JSON.parse(setting.value);
-      const merged = { ...defaultPrintingSettings, ...parsed };
+      const merged = normalizePrintingSettings(parsed);
       (globalThis as any).__ghazal_printing_settings = merged;
       return merged;
     }
   } catch (err) {
     console.warn('Prisma getPrintingSettings fallback to memory:', err);
   }
-  return (globalThis as any).__ghazal_printing_settings || defaultPrintingSettings;
+  return normalizePrintingSettings((globalThis as any).__ghazal_printing_settings || DEFAULT_PRINTING_SETTINGS);
 }
 
-export async function updatePrintingSettings(data: Partial<PrintingSettingsRecord>) {
+export async function getPrintingAuditLog(): Promise<PrintingAuditLogEntry[]> {
   try {
-    await requirePermission('manage:settings');
-    const current = await getPrintingSettings();
-    const updated: PrintingSettingsRecord = {
-      ...current,
-      ...data,
-      // Guard persisted input while still allowing the requested 30px default.
-      receiptFontSize: Math.min(72, Math.max(7, Number(data.receiptFontSize ?? current.receiptFontSize) || 30)),
-      receiptScale: Math.min(3, Math.max(0.5, Number(data.receiptScale ?? current.receiptScale) || 1)),
-    };
+    const setting = await prisma.siteSettings.findUnique({
+      where: { key: PRINTING_AUDIT_LOG_KEY }
+    });
+    if (setting?.value) {
+      const parsed = JSON.parse(setting.value);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (err) {
+    console.warn('Prisma getPrintingAuditLog failed:', err);
+  }
+  return [];
+}
 
-    try {
+async function persistPrintingVersion(
+  nextRaw: Partial<PrintingSettingsRecord>,
+  action: PrintingAuditLogEntry['action'],
+  summaryAr: string,
+  adminId: string,
+  adminName: string
+): Promise<{ success: boolean; settings?: PrintingSettingsRecord; error?: string }> {
+  const current = await getPrintingSettings();
+  const nextVersion = Math.max(1, Number(current.version || 1) + 1);
+  const nowIso = new Date().toISOString();
+
+  const updated = normalizePrintingSettings({
+    ...current,
+    ...nextRaw,
+    version: nextVersion,
+    updatedAt: nowIso,
+    updatedBy: adminName,
+  });
+
+  const changedKeys = computeChangedPrintingKeys(current, updated);
+
+  try {
+    // Save previous known-good configuration before replacing current settings
+    if (action === 'UPDATE' || action === 'IMPORT_JSON') {
       await prisma.siteSettings.upsert({
-        where: { key: 'ghazal_printing_settings' },
-        update: { value: JSON.stringify(updated) },
-        create: { key: 'ghazal_printing_settings', value: JSON.stringify(updated) }
+        where: { key: PRINTING_LAST_GOOD_KEY },
+        update: { value: JSON.stringify(current) },
+        create: { key: PRINTING_LAST_GOOD_KEY, value: JSON.stringify(current) },
       });
-    } catch (dbErr) {
-      console.error('Failed to persist printing settings to DB:', dbErr);
-      return { success: false, error: 'تعذر حفظ إعدادات الإيصال في قاعدة البيانات' };
     }
 
-    (globalThis as any).__ghazal_printing_settings = updated;
+    await prisma.siteSettings.upsert({
+      where: { key: PRINTING_SETTINGS_KEY },
+      update: { value: JSON.stringify(updated) },
+      create: { key: PRINTING_SETTINGS_KEY, value: JSON.stringify(updated) },
+    });
+
+    const existingLogs = await getPrintingAuditLog();
+    const newEntry: PrintingAuditLogEntry = {
+      id: `prt-${Date.now()}-${nextVersion}`,
+      version: nextVersion,
+      action,
+      adminId,
+      adminName,
+      changedKeys,
+      summaryAr,
+      snapshot: updated,
+      createdAt: nowIso,
+    };
+    const trimmedLogs = [newEntry, ...existingLogs].slice(0, 40);
+
+    await prisma.siteSettings.upsert({
+      where: { key: PRINTING_AUDIT_LOG_KEY },
+      update: { value: JSON.stringify(trimmedLogs) },
+      create: { key: PRINTING_AUDIT_LOG_KEY, value: JSON.stringify(trimmedLogs) },
+    });
 
     try {
-      revalidatePath('/admin/pos/printing');
-      revalidatePath('/pos/cashier');
-      revalidatePath('/pos', 'layout');
+      await prisma.auditLog.create({
+        data: {
+          employeeId: adminId,
+          action: `PRINTING_${action}`,
+          entityType: 'SiteSettings',
+          entityId: PRINTING_SETTINGS_KEY,
+          details: JSON.stringify({
+            prevVersion: current.version,
+            nextVersion,
+            changedKeys,
+            summaryAr,
+            receiptFontSize: updated.receiptFontSize,
+          }),
+        },
+      });
     } catch {}
+  } catch (dbErr) {
+    console.error('Failed to persist printing settings to DB:', dbErr);
+    return { success: false, error: 'تعذر حفظ إعدادات الطباعة في قاعدة البيانات Supabase' };
+  }
 
-    return { success: true, settings: updated };
+  (globalThis as any).__ghazal_printing_settings = updated;
+  revalidatePrintingRoutes();
+  return { success: true, settings: updated };
+}
+
+export interface PrintingMutationResult {
+  success: boolean;
+  settings?: PrintingSettingsRecord;
+  error?: string;
+}
+
+export async function updatePrintingSettings(
+  data: Partial<PrintingSettingsRecord>
+): Promise<PrintingMutationResult> {
+  try {
+    const session = await requireAdmin();
+    const adminName = session.employee?.name || 'Admin';
+    const fontSizeInfo = data.receiptFontSize ? ` (حجم الخط: ${data.receiptFontSize}px)` : '';
+    return await persistPrintingVersion(
+      data,
+      'UPDATE',
+      `تحديث إعدادات الطباعة وتصميم الفاتورة${fontSizeInfo}`,
+      session.employeeId,
+      adminName
+    );
   } catch (error: any) {
     return { success: false, error: error.message || 'فشل تحديث إعدادات الطباعة' };
+  }
+}
+
+export async function restoreDefaultPrintingSettings(): Promise<PrintingMutationResult> {
+  try {
+    const session = await requireAdmin();
+    const adminName = session.employee?.name || 'Admin';
+    return await persistPrintingVersion(
+      DEFAULT_PRINTING_SETTINGS,
+      'RESTORE_DEFAULT',
+      'استعادة الإعدادات الافتراضية المعتمدة (Arial 30px / XP-80C / 80mm)',
+      session.employeeId,
+      adminName
+    );
+  } catch (error: any) {
+    return { success: false, error: error.message || 'فشل استعادة الإعدادات الافتراضية' };
+  }
+}
+
+export async function rollbackLastGoodPrintingSettings(): Promise<PrintingMutationResult> {
+  try {
+    const session = await requireAdmin();
+    const adminName = session.employee?.name || 'Admin';
+    const prev = await prisma.siteSettings.findUnique({
+      where: { key: PRINTING_LAST_GOOD_KEY },
+    });
+    if (!prev?.value) {
+      return { success: false, error: 'لا توجد نسخة احتياطية سابقة صالحة للاسترجاع' };
+    }
+    const parsed = JSON.parse(prev.value);
+    return await persistPrintingVersion(
+      parsed,
+      'ROLLBACK_LAST_GOOD',
+      `استرجاع آخر نسخة سليمة (v${parsed.version || 1})`,
+      session.employeeId,
+      adminName
+    );
+  } catch (error: any) {
+    return { success: false, error: error.message || 'فشل استرجاع النسخة السابقة' };
+  }
+}
+
+export async function rollbackPrintingVersion(
+  targetVersion: number
+): Promise<PrintingMutationResult> {
+  try {
+    const session = await requireAdmin();
+    const adminName = session.employee?.name || 'Admin';
+    const logs = await getPrintingAuditLog();
+    const match = logs.find((l) => l.version === targetVersion);
+    if (!match?.snapshot) {
+      return { success: false, error: `لم يتم العثور على الإصدار v${targetVersion} في السجل` };
+    }
+    return await persistPrintingVersion(
+      match.snapshot,
+      'ROLLBACK_VERSION',
+      `الرجوع إلى الإصدار v${targetVersion} المؤرخ في ${new Date(match.createdAt).toLocaleString('ar-JO')}`,
+      session.employeeId,
+      adminName
+    );
+  } catch (error: any) {
+    return { success: false, error: error.message || 'فشل استرجاع الإصدار المطلوب' };
+  }
+}
+
+export async function importPrintingSettingsJson(
+  jsonText: string
+): Promise<PrintingMutationResult> {
+  try {
+    const session = await requireAdmin();
+    const adminName = session.employee?.name || 'Admin';
+    let parsed: any;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      return { success: false, error: 'صيغة ملف JSON غير صالحة' };
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      return { success: false, error: 'محتوى JSON لا يمثل كائن إعدادات صالحاً' };
+    }
+    const normalized = normalizePrintingSettings(parsed);
+    return await persistPrintingVersion(
+      normalized,
+      'IMPORT_JSON',
+      'استيراد إعدادات طباعة كاملة من ملف JSON',
+      session.employeeId,
+      adminName
+    );
+  } catch (error: any) {
+    return { success: false, error: error.message || 'فشل استيراد ملف الإعدادات' };
+  }
+}
+
+export async function confirmSuccessfulPrintSettings(
+  snapshot?: Partial<PrintingSettingsRecord>
+): Promise<PrintingMutationResult> {
+  try {
+    const session = await requireAdmin();
+    const adminName = session.employee?.name || 'Admin';
+    const current = await getPrintingSettings();
+    const confirmed = normalizePrintingSettings({
+      ...current,
+      ...(snapshot || {}),
+      updatedAt: new Date().toISOString(),
+      updatedBy: adminName,
+    });
+
+    await prisma.siteSettings.upsert({
+      where: { key: PRINTING_LAST_CONFIRMED_KEY },
+      update: { value: JSON.stringify(confirmed) },
+      create: { key: PRINTING_LAST_CONFIRMED_KEY, value: JSON.stringify(confirmed) },
+    });
+
+    // Ensure the confirmed design is also active and logged cleanly
+    return await persistPrintingVersion(
+      confirmed,
+      'CONFIRM_PRINT_SUCCESS',
+      `اعتماد التصميم بعد تأكيد نجاح الطباعة الورقية (الخط ${confirmed.receiptFontSize}px)`,
+      session.employeeId,
+      adminName
+    );
+  } catch (error: any) {
+    return { success: false, error: error.message || 'تعذر اعتماد التصميم المؤكد' };
+  }
+}
+
+export async function rollbackToLastConfirmedGoodPrintingSettings(): Promise<PrintingMutationResult> {
+  try {
+    const session = await requireAdmin();
+    const adminName = session.employee?.name || 'Admin';
+    const confirmedRow = await prisma.siteSettings.findUnique({
+      where: { key: PRINTING_LAST_CONFIRMED_KEY },
+    });
+    if (confirmedRow?.value) {
+      const parsed = JSON.parse(confirmedRow.value);
+      return await persistPrintingVersion(
+        parsed,
+        'ROLLBACK_CONFIRMED_GOOD',
+        `الرجوع إلى آخر تصميم مؤكد نجاح طباعته (v${parsed.version || 1})`,
+        session.employeeId,
+        adminName
+      );
+    }
+    return await rollbackLastGoodPrintingSettings();
+  } catch (error: any) {
+    return { success: false, error: error.message || 'تعذر الرجوع للتصميم السابق' };
   }
 }
 
@@ -624,19 +853,22 @@ export async function getAllBackups() {
 export async function createManualBackup() {
   try {
     await requirePermission('manage:settings');
+    const { triggerManualBackupAction } = await import('@/actions/backup');
+    const runRes = await triggerManualBackupAction();
     const newBackup: BackupRecord = {
-      id: `bkp-${Date.now().toString(36)}`,
+      id: runRes.result?.runId || `bkp-${Date.now().toString(36)}`,
       fileName: `ghazal_backup_manual_${new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14)}.sql.enc`,
-      sizeBytes: 15200000,
+      sizeBytes: runRes.result?.dumpSizeBytes || 15200000,
       type: 'MANUAL',
-      status: 'COMPLETED',
+      status: runRes.success ? 'COMPLETED' : 'FAILED',
       encryption: 'AES-256',
       createdAt: new Date().toISOString()
     };
 
     resilientBackups.unshift(newBackup);
     revalidatePath('/admin/system/backups');
-    return { success: true, backup: newBackup };
+    revalidatePath('/admin/system');
+    return { success: runRes.success, message: runRes.message, backup: newBackup };
   } catch (error: any) {
     return { success: false, error: error.message || 'فشل إنشاء النسخة الاحتياطية' };
   }

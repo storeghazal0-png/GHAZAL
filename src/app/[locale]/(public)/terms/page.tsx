@@ -12,7 +12,9 @@ export default async function TermsPage({ params }: { params: Promise<{ locale: 
     titleAr: 'الشروط والأحكام',
     titleEn: 'Terms & Conditions',
     introAr: 'مرحباً بكِ في متجر محل غزل للمكياجات ومستحضرات التجميل (عين الباشا - شارع القدس). باستخدامكِ لموقعنا الإلكتروني أو الشراء من خدماتنا، فإنكِ توافقين على الالتزام بالشروط والأحكام التالية:',
-    introEn: 'Welcome to Ghazal Cosmetics & More (Ain Al-Basha - Al-Quds Street). By using our website or purchasing products, you agree to comply with and be bound by the following terms and conditions:'
+    introEn: 'Welcome to Ghazal Cosmetics & More (Ain Al-Basha - Al-Quds Street). By using our website or purchasing products, you agree to comply with and be bound by the following terms and conditions:',
+    contentAr: '',
+    contentEn: ''
   };
 
   const cms = await getCMSContent('terms_of_service', defaultTerms);
@@ -32,6 +34,11 @@ export default async function TermsPage({ params }: { params: Promise<{ locale: 
           <p className="text-zinc-600 max-w-2xl mx-auto text-sm md:text-base leading-relaxed">
             {isAr ? cms.introAr : cms.introEn}
           </p>
+          {(isAr ? cms.contentAr : cms.contentEn) && (
+            <div className="mt-4 max-w-3xl mx-auto text-sm text-zinc-700 leading-relaxed whitespace-pre-line bg-zinc-50 border border-zinc-200 rounded-xl p-4">
+              {isAr ? cms.contentAr : cms.contentEn}
+            </div>
+          )}
         </div>
 
         {/* Content Card */}

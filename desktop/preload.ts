@@ -19,9 +19,12 @@ export interface PrintReceiptPayload {
   paymentMethod: string;
   amountTenderedFils?: number;
   changeDueFils?: number;
+  renderedHtml?: string;
+  settingsVersion?: number;
   settings?: {
-    printEngine?: 'windows' | 'windows-normal' | 'windows-silent' | 'escpos';
-    receiptPaperWidth?: '80mm' | '58mm';
+    printEngine?: 'web-print' | 'windows' | 'windows-normal' | 'windows-silent' | 'escpos';
+    receiptPaperWidth?: '80mm' | '58mm' | 'custom';
+    receiptWidthMm?: number;
     receiptContentWidthMm?: number;
     receiptOffsetXmm?: number;
     receiptOffsetYmm?: number;

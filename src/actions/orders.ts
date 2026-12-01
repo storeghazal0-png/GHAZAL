@@ -333,7 +333,8 @@ export async function updateOrderStatus(orderId: string, status: string, shippin
 
     try {
       const order = await prisma.order.findUnique({
-        where: { id: orderId }
+        where: { id: orderId },
+        include: { items: true, invoice: true }
       });
 
       if (order) {
@@ -346,23 +347,79 @@ export async function updateOrderStatus(orderId: string, status: string, shippin
         }
 
         const newTotal = order.totalAmount - order.shippingCost + shippingCost;
+        const becomingConfirmed = status === 'CONFIRMED' && order.status !== 'CONFIRMED';
 
-        await prisma.order.update({
-          where: { id: orderId },
-          data: {
-            status,
-            shippingCost,
-            totalAmount: newTotal
+        const confirmedInvoiceNumber = await prisma.$transaction(async (tx) => {
+          await tx.order.update({
+            where: { id: orderId },
+            data: {
+              status,
+              shippingCost,
+              totalAmount: newTotal,
+              ...(becomingConfirmed && order.paymentStatus === 'UNPAID' ? { paymentStatus: 'COD_PENDING' } : {})
+            }
+          });
+
+          let invNum = order.invoice?.number || order.reference;
+          if (becomingConfirmed && !order.invoice) {
+            invNum = await allocateInvoiceNumber(tx);
+            await tx.invoice.create({
+              data: {
+                orderId: order.id,
+                number: invNum,
+                netSubtotalFils: Math.max(0, newTotal - shippingCost),
+                discountAmountFils: 0,
+                shippingAmountFils: shippingCost,
+                taxAmountFils: 0,
+                grossTotalFils: newTotal,
+                taxRateSnapshot: 0,
+                taxModeSnapshot: 'DISABLED',
+                pricesIncludeTaxSnapshot: true,
+                cashAppliedFils: 0,
+                cardAppliedFils: 0,
+                cashTenderedFils: 0,
+                changeDueFils: 0,
+                paymentStatus: 'COD_PENDING',
+              }
+            });
           }
+
+          await tx.orderStatusHistory.create({
+            data: {
+              orderId,
+              status,
+              notes: `تم تحديث الحالة إلى ${status} ورسوم التوصيل إلى ${shippingCost}`
+            }
+          });
+
+          return invNum;
         });
 
-        await prisma.orderStatusHistory.create({
-          data: {
-            orderId,
-            status,
-            notes: `تم تحديث الحالة إلى ${status} ورسوم التوصيل إلى ${shippingCost}`
+        if (becomingConfirmed) {
+          try {
+            const email = await sendNewOrderNotificationEmail({
+              reference: confirmedInvoiceNumber,
+              customerName: order.customerName,
+              customerPhone: order.customerPhone,
+              items: (order.items || []).map(item => ({
+                name: item.name,
+                size: item.shade || item.size,
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                total: item.total,
+                sku: item.sku
+              })),
+              subtotalFils: Math.max(0, newTotal - shippingCost),
+              shippingCostFils: shippingCost,
+              grandTotalFils: newTotal,
+              notes: order.notes || undefined,
+              createdAt: order.createdAt.toISOString(),
+            });
+            if (!email.success) console.error('Order status confirmation email failed:', email.error);
+          } catch (mailErr) {
+            console.error('Order status confirmation email exception:', mailErr);
           }
-        });
+        }
 
         revalidatePath(`/admin/orders`);
         revalidatePath(`/admin/orders/${orderId}`);

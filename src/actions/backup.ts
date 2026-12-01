@@ -150,6 +150,7 @@ export async function triggerManualBackupAction(): Promise<{
 }> {
   await requireAdmin();
 
+  const startedAt = new Date();
   try {
     const res = await runBackupOrchestrator({
       skipEmail: false,
@@ -157,11 +158,12 @@ export async function triggerManualBackupAction(): Promise<{
     });
 
     revalidatePath('/admin/settings/backups');
+    revalidatePath('/admin/system');
 
     if (res.success) {
       return {
         success: true,
-        message: `تم إنشاء النسخة الاحتياطية بنجاح واعتمادها في Neon (${res.tablesCount} جدول، ${res.rowsCount} سجل خلال ${res.durationSeconds} ثانية).`,
+        message: `تم إنشاء النسخة الاحتياطية بنجاح واعتمادها في Neon (${res.tablesCount} جدول، ${res.rowsCount} سجل خلال ${res.durationSeconds} ثانية)${res.emailSent ? ' وتم إرسال إشعار Resend.' : ' (تنبيه: تعذر إرسال إشعار Resend).' }`,
         result: res,
       };
     } else {
@@ -172,7 +174,17 @@ export async function triggerManualBackupAction(): Promise<{
       };
     }
   } catch (err: any) {
+    try {
+      await sendBackupFailureEmail({
+        startedAt,
+        failedAt: new Date(),
+        stage: 'Server Action Wrapper',
+        errorMessage: err?.message || 'Unexpected backup exception',
+        previousBackupProtected: true,
+      });
+    } catch {}
     revalidatePath('/admin/settings/backups');
+    revalidatePath('/admin/system');
     return {
       success: false,
       message: `استثناء غير متوقع: ${err.message}`,

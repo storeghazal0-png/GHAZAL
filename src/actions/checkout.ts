@@ -491,29 +491,34 @@ export async function processCheckout(prevState: any, formData: FormData) {
     }
   }
 
-  // Send Email Notification to Store Admin via Resend
-  sendNewOrderNotificationEmail({
-    reference,
-    customerName,
-    customerPhone,
-    zoneName,
-    address: detailedAddress || finalStreet,
-    items: orderItemsData.map((item: any) => ({
-      name: item.name,
-      size: item.size,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      total: item.total,
-      sku: item.sku
-    })),
-    subtotalFils: totalAmount,
-    shippingCostFils: shippingCost,
-    rewardDiscountFils,
-    grandTotalFils: grandTotal,
-    notes: addressNote
-  }).catch((emailErr) => {
+  // Send Email Notification to Store Admin via Resend (await in serverless so request isn't terminated early)
+  try {
+    const emailResult = await sendNewOrderNotificationEmail({
+      reference,
+      customerName,
+      customerPhone,
+      zoneName,
+      address: detailedAddress || finalStreet,
+      items: orderItemsData.map((item: any) => ({
+        name: item.name,
+        size: item.size,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        total: item.total,
+        sku: item.sku
+      })),
+      subtotalFils: totalAmount,
+      shippingCostFils: shippingCost,
+      rewardDiscountFils,
+      grandTotalFils: grandTotal,
+      notes: addressNote
+    });
+    if (!emailResult.success) {
+      console.error('Non-blocking: New order email notification failed:', emailResult.error);
+    }
+  } catch (emailErr) {
     console.error('Non-blocking: Failed to send new order email notification:', emailErr);
-  });
+  }
 
   // Get WhatsApp official number from database setting or default
   let whatsappNumber = '962776299243';

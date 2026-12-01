@@ -4,196 +4,176 @@ import { getCMSContent, updateCMSContent } from '@/lib/cms';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import { revalidatePath } from 'next/cache';
 import Link from 'next/link';
+import { prisma } from '@/lib/db';
+import { AdminPagesEditorClient, PageTextData, FaqItem } from './AdminPagesEditorClient';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+function normalizePageData(raw: any, defaults: PageTextData): PageTextData {
+  return {
+    titleAr: String(raw?.titleAr ?? defaults.titleAr ?? ''),
+    titleEn: String(raw?.titleEn ?? defaults.titleEn ?? ''),
+    introAr: String(raw?.introAr ?? raw?.contentAr ?? defaults.introAr ?? ''),
+    introEn: String(raw?.introEn ?? raw?.contentEn ?? defaults.introEn ?? ''),
+    contentAr: String(raw?.contentAr ?? raw?.introAr ?? defaults.contentAr ?? ''),
+    contentEn: String(raw?.contentEn ?? raw?.introEn ?? defaults.contentEn ?? ''),
+  };
+}
 
 export default async function AdminPagesCMS() {
   const session = await requireAuth();
 
-  // Fetch all current CMS texts for the pages with rich Ghazal Cosmetics defaults
-  const about = await getCMSContent('brand_story', {
-    titleAr: 'عن محل غزل للمكياج والتجميل',
-    titleEn: 'About Ghazal Cosmetics & Beauty',
-    contentAr: 'مرحباً بكم في محل غزل للمكياج والتجميل في عين الباشا — وجهتكم الموثوقة الأولى لكل ما يخص عالم الأناقة والجمال. تأسس متجرنا ليلبي شغف كل سيدة وصبية تبحث عن التميز، حيث نوفر تشكيلة واسعة ومتجددة من مستحضرات التجميل والمكياج الأصلي 100% من أشهر الماركات العالمية (مايبيلين، لوريال باريس، ذا أورديناري، لانيج، كيكو، ريفلوشن، وغيرها الكثير).\n\nكما نتميز بتقديم أفضل منتجات العناية بالبشرة والشعر المختارة بعناية فائقة، بالإضافة إلى تشكيلة فريدة من العطور الشرقية والفرنسية، وأدوات التجميل الاحترافية، وإكسسوارات الجمال العصرية.\n\nرسالتنا في غزل هي إبراز جمالك الطبيعي بمنتجات آمنة ومضمونة وبأفضل الأسعار المنافسة، مع تقديم استشارات جمالية وتوصيل سريع وموثوق لكافة محافظات المملكة الأردنية الهاشمية.',
-    contentEn: 'Welcome to Ghazal Cosmetics & Beauty Store in Ain Al-Basha — your premier destination for genuine cosmetics, advanced skincare, luxury haircare, and signature fragrances. We are committed to offering 100% authentic products from leading international beauty brands at unbeatable prices.'
-  });
+  const [aboutRaw, privacyRaw, termsRaw, returnsRaw, shippingRaw, faqRaw, contactRaw] = await Promise.all([
+    getCMSContent('brand_story', {
+      titleAr: 'عن محل غزل للمكياج والتجميل',
+      titleEn: 'About Ghazal Cosmetics & Beauty',
+      introAr: 'وجهتكِ الأولى في عين الباشا - شارع القدس للحصول على أفضل ماركات المكياج والعناية والعطور.',
+      introEn: 'Your premier beauty destination in Ain Al-Basha - Al-Quds Street & Jordan for quality makeup and skincare.',
+      contentAr: 'تأسس محل غزل للمكياج في عين الباشا - شارع القدس ليكون أكثر من مجرد متجر تجميل؛ بل مساحة تلهم كل سيدة وفتاة لاكتشاف جمالها الحقيقي والتعبير عن أنوثتها وثقتها بنفسها.',
+      contentEn: 'Welcome to Ghazal Cosmetics & Beauty Store in Ain Al-Basha — your premier destination for genuine cosmetics, advanced skincare, luxury haircare, and signature fragrances.'
+    }, { bypassCache: true }),
+    getCMSContent('privacy_policy', {
+      titleAr: 'سياسة الخصوصية وحماية البيانات',
+      titleEn: 'Privacy & Data Protection Policy',
+      introAr: 'نحن في محل غزل للمكياجات ومستحضرات التجميل (عين الباشا - الأردن) نلتزم التزاماً كاملاً بحماية خصوصيتكِ وسرية بياناتكِ الشخصية.',
+      introEn: 'At Ghazal Cosmetics & More (Ain Al-Basha, Jordan), we are deeply committed to safeguarding your privacy and personal data.',
+      contentAr: 'تُستخدم بيانات العميل حصرياً لتنفيذ وتوصيل الطلبات وإصدار الفواتير الرسمية، ولا تتم مشاركة أي بيانات شخصية مع جهات خارجية لأغراض دعائية.',
+      contentEn: 'Customer data is strictly utilized for order fulfillment, invoice generation, and delivery coordination across Jordan.'
+    }, { bypassCache: true }),
+    getCMSContent('terms_of_service', {
+      titleAr: 'الشروط والأحكام',
+      titleEn: 'Terms & Conditions',
+      introAr: 'مرحباً بكِ في متجر محل غزل للمكياجات ومستحضرات التجميل (عين الباشا - شارع القدس). باستخدامكِ لموقعنا الإلكتروني، فإنكِ توافقين على الالتزام بالشروط والأحكام التالية:',
+      introEn: 'Welcome to Ghazal Cosmetics & More (Ain Al-Basha - Al-Quds Street). By using our website or purchasing products, you agree to comply with the following terms:',
+      contentAr: 'جميع الأسعار بالدينار الأردني، وتجهز الطلبات خلال يومين إلى 3 أيام مع توفر الدفع نقداً عند الاستلام والمحافظ الإلكترونية.',
+      contentEn: 'All prices are in JOD. Orders are processed and delivered within 2-3 business days with Cash on Delivery and mobile wallets available.'
+    }, { bypassCache: true }),
+    getCMSContent('returns_policy', {
+      titleAr: 'سياسة الاستبدال والاسترجاع',
+      titleEn: 'Returns & Exchanges Policy',
+      introAr: 'في محل غزل للمكياجات ومستحضرات التجميل (عين الباشا)، نضع رضاكِ وسلامتكِ على رأس أولوياتنا وفقاً للضوابط الصحية وحماية المستهلك.',
+      introEn: 'At Ghazal Cosmetics (Ain Al-Basha), your satisfaction and safety come first with a transparent return and exchange policy.',
+      contentAr: 'يمكن الاستبدال أو الاسترجاع خلال 3 أيام من استلام الطلب بشرط بقاء المنتج مغلفاً بحالته الأصلية وغير مفتوح ومع إبراز أصل الفاتورة.',
+      contentEn: 'Unopened items with factory seals intact can be exchanged or returned within 3 days accompanied by the original receipt.'
+    }, { bypassCache: true }),
+    getCMSContent('shipping_policy', {
+      titleAr: 'معلومات وسياسة الشحن والتوصيل',
+      titleEn: 'Shipping & Delivery Policy',
+      introAr: 'نوفر في محل غزل لمستحضرات التجميل والمكياج (عين الباشا) خدمة توصيل آمنة ومغلفة بعناية لكافة مناطق ومحافظات المملكة الأردنية الهاشمية.',
+      introEn: 'At Ghazal Cosmetics (Ain Al-Basha), we offer secure, carefully packaged delivery across all Jordan governorates.',
+      contentAr: 'تتراوح مدة التوصيل بين يومين إلى 3 أيام لكافة المحافظات مع الدفع عند الاستلام والمحافظ الإلكترونية.',
+      contentEn: 'Delivery takes 2 to 3 business days across all governorates with Cash on Delivery and mobile wallets.'
+    }, { bypassCache: true }),
+    getCMSContent<FaqItem[]>('faq_content', [], { bypassCache: true }),
+    getCMSContent('store_location_info', {
+      addressAr: 'المملكة الأردنية الهاشمية — عين الباشا - شارع القدس',
+      addressEn: 'Hashemite Kingdom of Jordan — Ain Al-Basha - Al-Quds Street',
+      hoursAr: 'يومياً: 11:30 صباحاً – 12:30 بعد منتصف الليل',
+      hoursEn: 'Daily: 11:30 AM – 12:30 AM',
+      phone: '+962776299243'
+    }, { bypassCache: true }),
+  ]);
 
-  const ingredients = await getCMSContent('ingredients_page', {
-    titleAr: 'الأصالة وضمان الجودة العالية',
-    titleEn: 'Authenticity & Quality Guarantee',
-    contentAr: 'في محل غزل، نضع صحة وسلامة عملائنا فوق كل اعتبار:\n\n• أصالة مضمونة 100%: جميع مستحضرات التجميل والمكياج والعناية مستوردة من الموزعين الرسميين والوكلاء المعتمدين.\n• تركيبات معتمدة وآمنة: ننتقي مستحضرات العناية بالبشرة والشعر الخالية من المواد الكيميائية الضارة، والمدعمة بأقوى المكونات الفعالة مثل حمض الهيالورونيك، النياسيناميد، فيتامين C، والكولاجين.\n• فحص دقيق ومطابقة: تخضع جميع المنتجات في مستودعاتنا ومعرضنا لشروط التخزين المثالية في درجات حرارة مناسبة للحفاظ على جودتها وفعاليتها حتى وصولها إلى يديك.',
-    contentEn: 'At Ghazal Cosmetics, we guarantee 100% authentic beauty and skincare products sourced exclusively from certified brand distributors and authorized agents.'
-  });
+  const initialData = {
+    about: normalizePageData(aboutRaw, { titleAr: '', titleEn: '', introAr: '', introEn: '', contentAr: '', contentEn: '' }),
+    privacy: normalizePageData(privacyRaw, { titleAr: '', titleEn: '', introAr: '', introEn: '', contentAr: '', contentEn: '' }),
+    terms: normalizePageData(termsRaw, { titleAr: '', titleEn: '', introAr: '', introEn: '', contentAr: '', contentEn: '' }),
+    returns: normalizePageData(returnsRaw, { titleAr: '', titleEn: '', introAr: '', introEn: '', contentAr: '', contentEn: '' }),
+    shipping: normalizePageData(shippingRaw, { titleAr: '', titleEn: '', introAr: '', introEn: '', contentAr: '', contentEn: '' }),
+    faq: Array.isArray(faqRaw) ? faqRaw : [],
+    contact: {
+      addressAr: String(contactRaw?.addressAr || ''),
+      addressEn: String(contactRaw?.addressEn || ''),
+      hoursAr: String(contactRaw?.hoursAr || 'يومياً: 11:30 صباحاً – 12:30 بعد منتصف الليل'),
+      hoursEn: String(contactRaw?.hoursEn || 'Daily: 11:30 AM – 12:30 AM'),
+      phone: String(contactRaw?.phone || '+962776299243'),
+    },
+  };
 
-  const privacy = await getCMSContent('privacy_policy', {
-    titleAr: 'سياسة الخصوصية وأمان البيانات',
-    titleEn: 'Privacy Policy',
-    contentAr: 'نحن في محل غزل للمكياج والتجميل نلتزم التزاماً تاماً بحماية خصوصية بياناتكم وسريتها وفقاً للأنظمة المتبعة:\n\n1. البيانات التي نجمعها: تقتصر على البيانات الضرورية لتنفيذ وتوصيل الطلبات (الاسم، رقم الهاتف للتواصل، عنوان التوصيل بالتفصيل).\n2. سرية المعلومات: لا يتم بيع أو مشاركة بياناتك الشخصية مع أي طرف ثالث لأغراض دعائية، ويقتصر تزويد شركة التوصيل بمعلومات العنوان ورقم الهاتف فقط لتسليم طلبك بدقة.\n3. أمان المعاملات: كافة البيانات والمعاملات المالية محمية ومشفرة بأعلى معايير الأمان.',
-    contentEn: 'We value your privacy. All customer data collected at Ghazal Cosmetics is strictly utilized for order fulfillment and seamless delivery across Jordan.'
-  });
-
-  const terms = await getCMSContent('terms_of_service', {
-    titleAr: 'الشروط والأحكام العامة',
-    titleEn: 'Terms of Service',
-    contentAr: 'أهلاً بك في متجر غزل الإلكتروني. استخدامك للموقع وإتمام الطلبات يعني موافقتك على البنود التالية:\n\n• الأسعار والعملة: جميع الأسعار المعروضة في المتجر بالدينار الأردني (د.أ) وهي نهائية.\n• توفر المنتجات: نسعى لتحديث المخزون بشكل فوري، وفي حال نفاد أي صنف يتم التواصل معك لاقتراح البديل المناسب أو إلغاء البند حسب رغبتك.\n• الشحن والتسليم: يتم تجهيز الطلبيات خلال 24 ساعة وتسليمها لشركة التوصيل المعتمدة.\n• الدفع: يتاح الدفع نقداً عند الاستلام (COD) في كافة محافظات الأردن أو الدفع الإلكتروني المعتمد.',
-    contentEn: 'By shopping at Ghazal Cosmetics online, you agree to our standard terms and conditions governing authentic sales, transparent pricing in JOD, and express delivery.'
-  });
-
-  const returns = await getCMSContent('returns_policy', {
-    titleAr: 'سياسة الاستبدال والاسترجاع',
-    titleEn: 'Returns & Exchange Policy',
-    contentAr: 'حرصاً على السلامة الصحية العامة لزبوناتنا ولمستحضرات التجميل:\n\n• مدة الاستبدال: يمكن استبدال أو إرجاع المنتجات خلال 3 أيام من تاريخ الشراء من المحل أو استلام الطلب من المندوب.\n• شرط الحالة الأصلية: يجب أن يكون المنتج بحالته الأصلية غير مفتوح نهائياً، وفي غلافه المصنعي مع وجود لاصق الأمان والفاتورة الأصلية.\n• الاستثناءات الصحية: لا يمكن استبدال أو إرجاع أي مستحضر تجميلي تم فتحه أو تجربته (مثل أحمر الشفاه، الماسكارا، كريمات الأساس، العطور المفتوحة) حفاظاً على الصحة العامة.\n• التلف والعيوب: في حال وصول أي منتج تالف أو بخلل مصنعي، نتكفل بتبديله فوراً مجاناً دون تحميلك أي أجور توصيل إضافية.',
-    contentEn: 'For personal hygiene and cosmetic safety, unopened items with factory seals intact can be returned or exchanged within 3 days accompanied by the original receipt.'
-  });
-
-  const storedFaq = await getCMSContent('faq_content', []);
-  const faqJson = Array.isArray(storedFaq) ? JSON.stringify(storedFaq, null, 2) : '[]';
-
-  const shipping = await getCMSContent('shipping_policy', {
-    titleAr: 'سياسة الشحن والتوصيل السريع',
-    titleEn: 'Shipping & Delivery Policy',
-    introAr: 'نوفر في محل غزل خدمة التوصيل السريع لجميع مناطق ومحافظات المملكة الأردنية الهاشمية (عين الباشا، عمان، البلقاء، الزرقاء، إربد، وكافة المحافظات) مع إمكانية الدفع عند الاستلام والمعاينة.',
-    introEn: 'Fast and reliable delivery across all Jordan governorates with Cash on Delivery.'
-  });
-
-  async function handleSavePageCMS(formData: FormData) {
+  async function handleSavePageCMS(formData: FormData): Promise<{ success: boolean; error?: string }> {
     'use server';
-    await requirePermission('manage:settings');
-    const key = formData.get('cmsKey') as string;
-    
-    if (key === 'faq_content') {
-      const rawFaq = String(formData.get('faqJson') || '[]');
-      let parsedFaq: unknown;
-      try {
-        parsedFaq = JSON.parse(rawFaq);
-      } catch {
-        throw new Error('صيغة الأسئلة الشائعة غير صحيحة. استخدم قائمة JSON صحيحة.');
+    try {
+      await requirePermission('manage:settings');
+      const key = String(formData.get('cmsKey') || '').trim();
+
+      if (key === 'faq_content') {
+        const rawFaq = String(formData.get('faqJson') || '[]');
+        const parsedFaq = JSON.parse(rawFaq);
+        if (!Array.isArray(parsedFaq)) {
+          return { success: false, error: 'قائمة الأسئلة الشائعة غير صالحة.' };
+        }
+        await updateCMSContent(key, parsedFaq);
+      } else if (key === 'store_location_info') {
+        const addressAr = String(formData.get('addressAr') || '').trim();
+        const addressEn = String(formData.get('addressEn') || '').trim();
+        const hoursAr = String(formData.get('hoursAr') || '').trim();
+        const hoursEn = String(formData.get('hoursEn') || '').trim();
+        const phone = String(formData.get('phone') || '').trim();
+
+        await updateCMSContent(key, { addressAr, addressEn, hoursAr, hoursEn, phone });
+        await prisma.storeLocationSettings.updateMany({
+          where: { id: 'default' },
+          data: {
+            ...(addressAr ? { addressAr } : {}),
+            ...(addressEn ? { addressEn } : {}),
+            ...(hoursEn || hoursAr ? { openingHours: hoursEn || hoursAr } : {}),
+            ...(phone ? { phone } : {}),
+          },
+        }).catch(() => {});
+      } else {
+        await updateCMSContent(key, {
+          titleAr: String(formData.get('titleAr') || ''),
+          titleEn: String(formData.get('titleEn') || ''),
+          introAr: String(formData.get('introAr') || ''),
+          introEn: String(formData.get('introEn') || ''),
+          contentAr: String(formData.get('contentAr') || ''),
+          contentEn: String(formData.get('contentEn') || ''),
+        });
       }
-      if (!Array.isArray(parsedFaq)) throw new Error('الأسئلة الشائعة يجب أن تكون قائمة.');
-      await updateCMSContent(key, parsedFaq);
-    } else if (key === 'shipping_policy') {
-      await updateCMSContent(key, {
-        titleAr: formData.get('titleAr'),
-        titleEn: formData.get('titleEn'),
-        introAr: formData.get('introAr'),
-        introEn: formData.get('introEn'),
-      });
-    } else {
-      await updateCMSContent(key, {
-        titleAr: formData.get('titleAr'),
-        titleEn: formData.get('titleEn'),
-        contentAr: formData.get('contentAr'),
-        contentEn: formData.get('contentEn'),
-      });
+
+      revalidatePath('/', 'layout');
+      revalidatePath('/[locale]', 'layout');
+      revalidatePath('/[locale]/shipping', 'page');
+      revalidatePath('/[locale]/returns', 'page');
+      revalidatePath('/[locale]/faq', 'page');
+      revalidatePath('/[locale]/contact', 'page');
+      revalidatePath('/[locale]/about', 'page');
+      revalidatePath('/[locale]/privacy', 'page');
+      revalidatePath('/[locale]/terms', 'page');
+      revalidatePath('/admin/content/pages');
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'فشل الحفظ' };
     }
-
-    // Force Next.js to re-fetch the new content on public pages
-    revalidatePath('/', 'layout');
-    revalidatePath('/admin/content/pages');
   }
-
-  const pages = [
-    { key: 'brand_story', label: 'عن غزل / قصتنا', data: about },
-    { key: 'ingredients_page', label: 'مكوناتنا', data: ingredients },
-    { key: 'privacy_policy', label: 'سياسة الخصوصية', data: privacy },
-    { key: 'terms_of_service', label: 'الشروط والأحكام', data: terms },
-    { key: 'returns_policy', label: 'الاسترجاع والاستبدال', data: returns },
-  ];
 
   return (
     <div className="flex flex-col md:flex-row h-screen bg-[var(--color-ivory-100)] overflow-hidden" dir="rtl">
-      <AdminSidebar employeeName={session.employee.name} roleName={session?.employee?.role?.name || "ADMIN"} />
+      <AdminSidebar employeeName={session.employee.name} roleName={session?.employee?.role?.name || 'ADMIN'} />
 
       <main className="flex-1 overflow-y-auto p-4 md:p-8 font-sans w-full max-w-full">
         <div className="flex justify-between items-center mb-8 border-b border-[var(--color-ivory-200)] pb-4">
           <div className="flex items-center gap-4">
-            <Link href="/admin/content" className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 p-2 rounded-lg transition-colors flex items-center justify-center shadow-sm shrink-0" title="الرجوع للصفحة السابقة">
+            <Link
+              href="/admin/content"
+              className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 p-2 rounded-lg transition-colors flex items-center justify-center shadow-sm shrink-0"
+              title="الرجوع للصفحة السابقة"
+            >
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>
             </Link>
             <div>
-              <h1 className="text-3xl font-bold font-heading text-[var(--color-charcoal-900)]">
-                إدارة صفحات الموقع (الفوتر)
+              <h1 className="text-2xl md:text-3xl font-bold font-heading text-[var(--color-charcoal-900)]">
+                إدارة صفحات الموقع (خدمة العملاء وعن غزل)
               </h1>
-              <p className="text-zinc-650 mt-1">
-                تعديل النصوص والشروط للصفحات الثابتة المعروضة في أسفل الموقع. يمكنك استخدام Markdown في الحقول النصية لإضافة نقاط أو خط غامق.
+              <p className="text-zinc-650 text-xs md:text-sm mt-1">
+                تعديل كافة الصفحات المرتبطة بالفوتر والأسئلة الشائعة وساعات الدوام مع الحفظ المباشر في قاعدة البيانات.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="max-w-4xl space-y-8">
-          {pages.map((page) => (
-            <form key={page.key} action={handleSavePageCMS} className="bg-white p-6 rounded-lg border border-[var(--color-ivory-200)] shadow-sm space-y-6">
-              <div className="flex justify-between items-center border-b pb-2 mb-4">
-                <h2 className="text-xl font-bold text-[var(--color-charcoal-900)]">{page.label}</h2>
-                <button type="submit" className="bg-[var(--color-charcoal-900)] text-white px-6 py-2 rounded text-sm font-bold hover:bg-[var(--color-charcoal-800)] transition-colors">
-                  حفظ ({page.label})
-                </button>
-              </div>
-
-              <input type="hidden" name="cmsKey" value={page.key} />
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 mb-1">العنوان بالعربية</label>
-                  <input type="text" name="titleAr" defaultValue={page.data.titleAr} required className="w-full border border-zinc-300 rounded px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-champagne-600)]" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-700 mb-1">العنوان بالإنجليزية</label>
-                  <input type="text" name="titleEn" defaultValue={page.data.titleEn} required className="w-full border border-zinc-300 rounded px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-champagne-600)]" />
-                </div>
-                <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-zinc-700 mb-1">المحتوى بالعربية</label>
-                  <textarea name="contentAr" rows={6} defaultValue={page.data.contentAr} required className="w-full border border-zinc-300 rounded px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-champagne-600)]" />
-                </div>
-                <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-zinc-700 mb-1">المحتوى بالإنجليزية</label>
-                  <textarea name="contentEn" rows={6} defaultValue={page.data.contentEn} required className="w-full border border-zinc-300 rounded px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-champagne-600)]" />
-                </div>
-              </div>
-            </form>
-          ))}
-
-          <form action={handleSavePageCMS} className="bg-white p-6 rounded-lg border border-[var(--color-ivory-200)] shadow-sm space-y-4">
-            <div className="flex justify-between items-center border-b pb-2">
-              <div><h2 className="text-xl font-bold text-[var(--color-charcoal-900)]">الأسئلة الشائعة</h2><p className="text-xs text-zinc-500 mt-1">كل عنصر يحتوي على qAr و aAr، ويمكن إضافة qEn و aEn و category.</p></div>
-              <button type="submit" className="bg-[var(--color-charcoal-900)] text-white px-6 py-2 rounded text-sm font-bold">حفظ الأسئلة</button>
-            </div>
-            <input type="hidden" name="cmsKey" value="faq_content" />
-            <textarea name="faqJson" rows={18} defaultValue={faqJson} spellCheck={false} dir="ltr" className="w-full font-mono text-xs border border-zinc-300 rounded px-3 py-2" />
-          </form>
-
-          {/* Shipping Policy Form (Different Schema) */}
-          <form action={handleSavePageCMS} className="bg-white p-6 rounded-lg border border-[var(--color-ivory-200)] shadow-sm space-y-6">
-            <div className="flex justify-between items-center border-b pb-2 mb-4">
-              <h2 className="text-xl font-bold text-[var(--color-charcoal-900)]">الشحن والتوصيل (مقدمة الصفحة)</h2>
-              <button type="submit" className="bg-[var(--color-charcoal-900)] text-white px-6 py-2 rounded text-sm font-bold hover:bg-[var(--color-charcoal-800)] transition-colors">
-                حفظ (الشحن)
-              </button>
-            </div>
-            
-            <input type="hidden" name="cmsKey" value="shipping_policy" />
-            <p className="text-xs text-zinc-500 mb-4">ملاحظة: جدول أسعار التوصيل يتم إدارته من صفحة &quot;أسعار التوصيل&quot; الخاصة في الإدارة.</p>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <label className="block text-sm font-medium text-zinc-700 mb-1">العنوان بالعربية</label>
-                <input type="text" name="titleAr" defaultValue={shipping.titleAr} required className="w-full border border-zinc-300 rounded px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-champagne-600)]" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-zinc-700 mb-1">العنوان بالإنجليزية</label>
-                <input type="text" name="titleEn" defaultValue={shipping.titleEn} required className="w-full border border-zinc-300 rounded px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-champagne-600)]" />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-zinc-700 mb-1">النص التعريفي بالعربية</label>
-                <textarea name="introAr" rows={4} defaultValue={shipping.introAr} required className="w-full border border-zinc-300 rounded px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-champagne-600)]" />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-zinc-700 mb-1">النص التعريفي بالإنجليزية</label>
-                <textarea name="introEn" rows={4} defaultValue={shipping.introEn} required className="w-full border border-zinc-300 rounded px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-champagne-600)]" />
-              </div>
-            </div>
-          </form>
-
-        </div>
+        <AdminPagesEditorClient initialData={initialData} saveAction={handleSavePageCMS} />
       </main>
     </div>
   );

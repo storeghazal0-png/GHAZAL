@@ -43,11 +43,22 @@ export class EscPosPrinterService {
   public static async print(payload: PrintReceiptPayload, printerName: string): Promise<{ success: boolean; error?: string; diagnostics?: Record<string, unknown> }> {
     const settings = payload.settings || {};
     const width = Math.max(384, Math.min(832, Number(settings.printableWidthDots) || (settings.receiptPaperWidth === '58mm' ? 384 : 576)));
-    const html = this.buildHtml(payload, width);
-    const win = new BrowserWindow({ show: false, width, height: 100, webPreferences: { nodeIntegration: false, contextIsolation: true } });
+    const paperMm = Number((settings as any).receiptWidthMm) || (settings.receiptPaperWidth === '58mm' ? 58 : 80);
+    const baseCssPx = paperMm * 96 / 25.4;
+    const zoomFactor = Number((width / Math.max(180, baseCssPx)).toFixed(4));
+    const html = payload.renderedHtml
+      ? payload.renderedHtml.replace(
+          '</head>',
+          `<style>html,body{width:${width}px!important;zoom:${zoomFactor}!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#fff!important}</style></head>`
+        )
+      : this.buildHtml(payload, width);
+    const win = new BrowserWindow({ show: false, width, height: 600, useContentSize: true, webPreferences: { nodeIntegration: false, contextIsolation: true } });
     try {
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-      await win.webContents.executeJavaScript('document.fonts.ready');
+      await win.webContents.executeJavaScript('document.fonts.ready.then(() => Promise.all(Array.from(document.images).map(i => i.decode().catch(() => {}))))');
+      await win.webContents.executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      const fullHeight = await win.webContents.executeJavaScript('Math.max(120, Math.ceil(document.documentElement.scrollHeight))');
+      win.setContentSize(width, Math.min(14000, Number(fullHeight) || 600));
       await win.webContents.executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
       const image = await win.webContents.capturePage();
       const png = image.toPNG();

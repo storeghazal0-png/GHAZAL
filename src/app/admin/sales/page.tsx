@@ -110,7 +110,7 @@ export default async function AdminSalesPage({
           </div>
 
           <div className="bg-purple-50 rounded-2xl shadow-sm border border-purple-200 p-4">
-            <p className="text-purple-800 text-xs font-bold mb-1">محافظ CliQ</p>
+            <p className="text-purple-800 text-xs font-bold mb-1">محافظ إلكترونية</p>
             <p className="text-xl font-black text-purple-700">{filsToDisplay(walletSalesSum, 'ar')}</p>
             <p className="text-[10px] text-purple-600 mt-0.5">تحويلات بنكية ومحافظ</p>
           </div>
@@ -166,7 +166,7 @@ export default async function AdminSalesPage({
                         </span>
                       ) : payMethod === 'WALLET' ? (
                         <span className="bg-purple-100 text-purple-900 border border-purple-200 px-2.5 py-0.5 rounded-full text-xs font-bold">
-                          محفظة / CliQ
+                          محفظة إلكترونية
                         </span>
                       ) : payMethod === 'CARD' ? (
                         <span className="bg-blue-100 text-blue-900 border border-blue-200 px-2.5 py-0.5 rounded-full text-xs font-bold">

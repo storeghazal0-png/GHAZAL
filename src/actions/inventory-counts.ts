@@ -534,7 +534,8 @@ export async function searchCatalogProductsForInventoryAction(query: string) {
       for (const v of p.variants) {
         const costJod = v.costPrice ? Number((v.costPrice / 1000).toFixed(3)) : 0;
         const saleJod = v.price ? Number((v.price / 1000).toFixed(3)) : 0;
-        const variantDesc = v.shade || v.size || (v.colorName ? `${v.colorName}` : 'قياسي');
+        const isPlaceholder = !v.size || ['standard', 'standerd', 'default', 'عادي', 'قياسي'].includes(String(v.size).trim().toLowerCase());
+        const variantDesc = v.shade || v.colorName || (!isPlaceholder ? v.size : 'منتج بسيط');
         
         formatted.push({
           productId: p.id,

@@ -31,7 +31,7 @@ import {
 import { jodToFils } from '@/lib/money';
 import AdminReportsClient from '@/app/admin/reports/AdminReportsClient';
 import { ProductSalesAnalyticsResult } from '@/actions/product-reports';
-import { PrintingSettingsRecord } from '@/actions/admin-pos';
+import type { PrintingSettingsRecord } from '@/lib/printing-settings';
 import FinancialSettlementsHub from '@/components/finance/FinancialSettlementsHub';
 import {
   DollarSign,
@@ -2144,7 +2144,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                                         const target = batch.netSettlementFils >= 0 ? batch.netSettlementFils : batch.companyPayableFils || Math.abs(batch.netSettlementFils);
                                         const rem = Math.max(0, target - (batch.remittedFils || 0));
                                         setBatchRemittanceAmount((rem / 1000).toFixed(3));
-                                        setBatchRemittanceRef(`CLIQ-${Date.now().toString().slice(-6)}`);
+                                        setBatchRemittanceRef(`TRF-${Date.now().toString().slice(-6)}`);
                                         setBatchRemittanceNotes(`دفعة توريد لشحنة #${batch.batchNumber}`);
                                       }}
                                       className="text-[11px] font-bold text-teal-700 hover:text-teal-900 underline flex items-center gap-0.5 cursor-pointer"
@@ -2175,7 +2175,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                                             const target = batch.netSettlementFils >= 0 ? batch.netSettlementFils : batch.companyPayableFils || Math.abs(batch.netSettlementFils);
                                             const rem = Math.max(0, target - (batch.remittedFils || 0));
                                             setBatchRemittanceAmount((rem / 1000).toFixed(3));
-                                            setBatchRemittanceRef(`CLIQ-${Date.now().toString().slice(-6)}`);
+                                            setBatchRemittanceRef(`TRF-${Date.now().toString().slice(-6)}`);
                                             setBatchRemittanceNotes(`دفعة توريد لشحنة #${batch.batchNumber}`);
                                           }}
                                           className="px-2.5 py-1 bg-teal-50 text-teal-700 border border-teal-200 rounded-lg hover:bg-teal-100 font-bold transition cursor-pointer"
@@ -3763,7 +3763,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                   type="text"
                   name="ref"
                   required
-                  defaultValue={`TRF-CLIQ-${Date.now().toString().slice(-4)}`}
+                  defaultValue={`TRF-${Date.now().toString().slice(-4)}`}
                   className="w-full border border-slate-200 rounded-xl p-2.5 outline-none font-mono font-bold"
                 />
               </div>
@@ -3773,7 +3773,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                 <input
                   type="text"
                   name="notes"
-                  placeholder="مثال: تحويل كليك لحساب بنك الاتحاد"
+                  placeholder="مثال: تحويل بنكي لحساب المحل"
                   className="w-full border border-slate-200 rounded-xl p-2.5 outline-none"
                 />
               </div>
@@ -3859,7 +3859,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                   value={batchRemittanceRef}
                   onChange={(e) => setBatchRemittanceRef(e.target.value)}
                   className="w-full border border-slate-200 rounded-xl p-2.5 outline-none font-mono font-bold text-xs bg-slate-50 focus:bg-white focus:border-[#E6007E]"
-                  placeholder="مثال: CLIQ-982341 أو REC-5021"
+                  placeholder="مثال: TRF-982341 أو REC-5021"
                 />
               </div>
 

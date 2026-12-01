@@ -162,22 +162,64 @@ export async function runBackupOrchestrator(
       }
     } else {
       log(`  Native pg_dump not in PATH; utilizing high-fidelity Node.js streaming replicator...`);
-      // Generate standard DDL using Prisma migrate diff
-      const ddlRaw = execSync(
-        `npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`,
-        { encoding: 'utf8' }
-      );
+      let tableDdlPart = '';
+      let fkDdlPart = '';
 
-      dumpSizeBytes = Buffer.byteLength(ddlRaw, 'utf8');
-
-      // Strip any CLI banner before the first SQL statement
-      const sqlStart = ddlRaw.search(/--(?: CreateSchema| CreateTable| AddForeignKey| CreateIndex)/);
-      const cleanDdl = sqlStart !== -1 ? ddlRaw.substring(sqlStart) : ddlRaw;
-
-      // Separate table creation DDL from foreign key constraint DDL to guarantee order-independent data streaming
-      const fkIdx = cleanDdl.indexOf('-- AddForeignKey');
-      const tableDdlPart = fkIdx !== -1 ? cleanDdl.substring(0, fkIdx) : cleanDdl;
-      const fkDdlPart = fkIdx !== -1 ? cleanDdl.substring(fkIdx) : '';
+      try {
+        // Try Prisma migrate diff first (available in local/GitHub Actions)
+        const ddlRaw = execSync(
+          `npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`,
+          { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+        dumpSizeBytes = Buffer.byteLength(ddlRaw, 'utf8');
+        const sqlStart = ddlRaw.search(/--(?: CreateSchema| CreateTable| AddForeignKey| CreateIndex)/);
+        const cleanDdl = sqlStart !== -1 ? ddlRaw.substring(sqlStart) : ddlRaw;
+        const fkIdx = cleanDdl.indexOf('-- AddForeignKey');
+        tableDdlPart = fkIdx !== -1 ? cleanDdl.substring(0, fkIdx) : cleanDdl;
+        fkDdlPart = fkIdx !== -1 ? cleanDdl.substring(fkIdx) : '';
+      } catch {
+        // Serverless fallback: introspect columns directly from Supabase information_schema
+        log(`  Prisma CLI unavailable in serverless runtime; building DDL from Supabase information_schema...`);
+        const ddlStatements: string[] = [];
+        for (const table of ALL_PRISMA_TABLES) {
+          const colsRes = await supabaseClient.query(
+            `SELECT column_name, data_type, udt_name, is_nullable, column_default
+             FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = $1
+             ORDER BY ordinal_position`,
+            [table]
+          );
+          if (colsRes.rows.length === 0) continue;
+          const pkRes = await supabaseClient.query(
+            `SELECT kcu.column_name
+             FROM information_schema.table_constraints tc
+             JOIN information_schema.key_column_usage kcu
+               ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+             WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = 'public' AND tc.table_name = $1
+             ORDER BY kcu.ordinal_position`,
+            [table]
+          );
+          const colDefs = colsRes.rows.map((col: any) => {
+            const pgType = col.udt_name === 'timestamptz' ? 'TIMESTAMPTZ'
+              : col.udt_name === 'timestamp' ? 'TIMESTAMP(3)'
+              : col.udt_name === 'int4' ? 'INTEGER'
+              : col.udt_name === 'int8' ? 'BIGINT'
+              : col.udt_name === 'float8' ? 'DOUBLE PRECISION'
+              : col.udt_name === 'bool' ? 'BOOLEAN'
+              : col.udt_name === 'numeric' ? 'DECIMAL'
+              : 'TEXT';
+            const nullSql = col.is_nullable === 'NO' ? ' NOT NULL' : '';
+            return `"${col.column_name}" ${pgType}${nullSql}`;
+          });
+          if (pkRes.rows.length > 0) {
+            const pkCols = pkRes.rows.map((r: any) => `"${r.column_name}"`).join(', ');
+            colDefs.push(`CONSTRAINT "${table}_pkey" PRIMARY KEY (${pkCols})`);
+          }
+          ddlStatements.push(`CREATE TABLE IF NOT EXISTS "${table}" (\n  ${colDefs.join(',\n  ')}\n);`);
+        }
+        tableDdlPart = ddlStatements.join('\n\n');
+        dumpSizeBytes = Buffer.byteLength(tableDdlPart, 'utf8');
+      }
 
       // Execute table creations in staging schema
       const stagingTableDdl = `

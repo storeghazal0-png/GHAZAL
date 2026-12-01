@@ -278,68 +278,72 @@ export function ProductEditForm({
   const handleVariantTypeChange = (type: 'SHADE' | 'SCENT' | 'SIZE' | 'NONE') => {
     setVariantType(type);
     if (type === 'NONE') {
-      setVariants([
+      setVariants(prev => [
         {
-          id: variants[0]?.id || '',
+          id: prev[0]?.id || '',
           size: 'Standard',
           shade: '',
           colorName: '',
           colorHex: '',
-          imageUrl: variants[0]?.imageUrl || '',
-          barcode: variants[0]?.barcode || '',
-          sku: variants[0]?.sku || `${initialData.sku}-STD`,
-          price: variants[0]?.price || '15.000',
-          costPrice: variants[0]?.costPrice || '8.250',
-          compareAt: variants[0]?.compareAt || '',
+          imageUrl: prev[0]?.imageUrl || '',
+          barcode: prev[0]?.barcode || '',
+          sku: prev[0]?.sku || `${initialData.sku}-STD`,
+          price: prev[0]?.price || '15.000',
+          costPrice: prev[0]?.costPrice || '8.250',
+          compareAt: prev[0]?.compareAt || '',
           isActive: true
         }
       ]);
-    } else if (type === 'SHADE') {
-      setVariants([
+      return;
+    }
+
+    setVariants(prev => {
+      const source = prev.length > 0 ? prev : [
         {
           size: 'Standard',
-          shade: '01',
-          colorName: 'طبيعي Natural',
+          shade: '',
+          colorName: '',
           colorHex: '#E6007E',
           imageUrl: '',
           barcode: '',
           sku: `${initialData.sku}-01`,
-          price: variants[0]?.price || '15.000',
-          costPrice: variants[0]?.costPrice || '8.250',
-          isActive: true
+          price: '15.000',
+          costPrice: '8.250',
+          compareAt: '',
+          isActive: true,
         }
-      ]);
-    } else if (type === 'SCENT') {
-      setVariants([
-        {
-          size: 'Standard',
-          shade: '',
-          colorName: 'مسك وورد / Rose Musk',
-          colorHex: '',
-          imageUrl: '',
-          barcode: '',
-          sku: `${initialData.sku}-01`,
-          price: variants[0]?.price || '15.000',
-          costPrice: variants[0]?.costPrice || '8.250',
-          isActive: true
+      ];
+      return source.map((v, idx) => {
+        const nextIdx = (idx + 1).toString().padStart(2, '0');
+        if (type === 'SHADE') {
+          return {
+            ...v,
+            size: 'Standard',
+            shade: v.shade || nextIdx,
+            colorName: v.colorName || `لون ${nextIdx}`,
+            colorHex: v.colorHex || '#E6007E',
+          };
         }
-      ]);
-    } else if (type === 'SIZE') {
-      setVariants([
-        {
-          size: '50ml',
+        if (type === 'SCENT') {
+          return {
+            ...v,
+            size: 'Standard',
+            shade: '',
+            colorName: v.colorName || v.shade || `خيار ${nextIdx}`,
+            colorHex: '',
+          };
+        }
+        // SIZE
+        const normalized = String(v.size || '').trim().toLowerCase();
+        return {
+          ...v,
+          size: (!normalized || normalized === 'standard' || normalized === 'standerd') ? '50ml' : v.size,
           shade: '',
           colorName: '',
           colorHex: '',
-          imageUrl: '',
-          barcode: '',
-          sku: `${initialData.sku}-01`,
-          price: variants[0]?.price || '15.000',
-          costPrice: variants[0]?.costPrice || '8.250',
-          isActive: true
-        }
-      ]);
-    }
+        };
+      });
+    });
   };
 
   const addVariant = () => {
@@ -796,12 +800,12 @@ export function ProductEditForm({
                       صورة الخيار (اختياري)
                     </label>
                     <div className="flex items-center gap-2">
-                      {v.imageUrl ? (
+                      {v.imageUrl && v.imageUrl !== '__REMOVE__' ? (
                         <div className="relative w-9 h-9 rounded-lg border border-pink-200 overflow-hidden bg-white shrink-0 group">
                           <img src={v.imageUrl} alt="preview" className="w-full h-full object-contain" />
                           <button
                             type="button"
-                            onClick={() => updateVariant(i, 'imageUrl', '')}
+                            onClick={() => updateVariant(i, 'imageUrl', '__REMOVE__')}
                             className="absolute inset-0 bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
                             title="حذف الصورة"
                           >

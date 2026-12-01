@@ -111,6 +111,7 @@ export default async function AdminProductEditPage({
       shade: v.shade || '',
       colorName: v.colorName || '',
       colorHex: v.colorHex || '',
+      imageUrl: v.imageUrl || '',
       barcode: v.barcode || '',
       sku: v.sku,
       price: v.price,
@@ -118,11 +119,16 @@ export default async function AdminProductEditPage({
       compareAt: v.compareAt ?? undefined,
       isActive: v.isActive
     })),
-    images: product.images.map((img: any) => ({
-      id: img.id,
-      url: img.url,
-      isMain: img.isMain
-    })),
+    images:
+      product.images.length > 0
+        ? product.images.map((img: any) => ({
+            id: img.id,
+            url: img.url,
+            isMain: img.isMain
+          }))
+        : product.variantType === 'NONE' && product.variants[0]?.imageUrl
+          ? [{ id: 'variant-fallback-main', url: product.variants[0].imageUrl, isMain: true }]
+          : [],
     accords: product.accords.map((a: any) => ({
       accordId: a.accordId,
       name: a.accord?.name || '',

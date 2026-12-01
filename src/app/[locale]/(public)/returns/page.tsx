@@ -12,7 +12,9 @@ export default async function ReturnsPage({ params }: { params: Promise<{ locale
     titleAr: 'سياسة الاستبدال والاسترجاع',
     titleEn: 'Returns & Exchanges Policy',
     introAr: 'في محل غزل للمكياجات ومستحضرات التجميل (عين الباشا)، نضع رضاكِ وسلامتكِ على رأس أولوياتنا. يسعدنا تقديم خدمة استبدال واسترجاع مرنة وسريعة وفقاً للضوابط الصحية ومعايير حماية المستهلك الأردنية.',
-    introEn: 'At Ghazal Cosmetics (Ain Al-Basha), your satisfaction and safety come first. We are pleased to provide a transparent and flexible return and exchange service complying with Jordan health and consumer protection guidelines.'
+    introEn: 'At Ghazal Cosmetics (Ain Al-Basha), your satisfaction and safety come first. We are pleased to provide a transparent and flexible return and exchange service complying with Jordan health and consumer protection guidelines.',
+    contentAr: '',
+    contentEn: ''
   };
 
   const cms = await getCMSContent('returns_policy', defaultReturns);
@@ -32,6 +34,11 @@ export default async function ReturnsPage({ params }: { params: Promise<{ locale
           <p className="text-zinc-600 max-w-2xl mx-auto text-sm md:text-base leading-relaxed">
             {isAr ? cms.introAr : cms.introEn}
           </p>
+          {(isAr ? cms.contentAr : cms.contentEn) && (
+            <div className="mt-4 max-w-3xl mx-auto text-sm text-zinc-700 leading-relaxed whitespace-pre-line bg-zinc-50 border border-zinc-200 rounded-xl p-4">
+              {isAr ? cms.contentAr : cms.contentEn}
+            </div>
+          )}
         </div>
 
         {/* Quick Highlights Grid */}

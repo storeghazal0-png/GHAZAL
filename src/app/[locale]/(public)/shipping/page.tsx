@@ -14,7 +14,9 @@ export default async function ShippingPage({ params }: { params: Promise<{ local
     titleAr: 'معلومات وسياسة الشحن والتوصيل',
     titleEn: 'Shipping & Delivery Policy',
     introAr: 'نوفر في محل غزل لمستحضرات التجميل والمكياج (عين الباشا) خدمة توصيل آمنة ومغلفة بعناية لكافة مناطق ومحافظات المملكة الأردنية الهاشمية.',
-    introEn: 'At Ghazal Cosmetics (Ain Al-Basha), we offer secure, carefully packaged delivery across all Jordan governorates.'
+    introEn: 'At Ghazal Cosmetics (Ain Al-Basha), we offer secure, carefully packaged delivery across all Jordan governorates.',
+    contentAr: '',
+    contentEn: ''
   };
 
   const cms = await getCMSContent('shipping_policy', defaultIntro);
@@ -37,6 +39,11 @@ export default async function ShippingPage({ params }: { params: Promise<{ local
           <p className="text-zinc-600 max-w-2xl mx-auto text-sm md:text-base leading-relaxed">
             {isAr ? cms.introAr : cms.introEn}
           </p>
+          {(isAr ? cms.contentAr : cms.contentEn) && (
+            <div className="mt-4 max-w-3xl mx-auto text-sm text-zinc-700 leading-relaxed whitespace-pre-line bg-zinc-50 border border-zinc-200 rounded-xl p-4">
+              {isAr ? cms.contentAr : cms.contentEn}
+            </div>
+          )}
         </div>
 
         {/* IMPORTANT POLICY ALERT: 2 to 3 days delivery + No instant delivery without direct phone contact */}

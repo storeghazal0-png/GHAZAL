@@ -140,8 +140,8 @@ export default async function ContactPage({ params }: { params: Promise<{ locale
                 <span className="text-[11px] font-bold text-zinc-500 block uppercase tracking-wider">
                   {isAr ? 'الموقع والمعرض' : 'Store Location'}
                 </span>
-                <p className="text-xs font-black text-zinc-800 truncate">
-                  {isAr ? 'عين الباشا - شارع القدس' : 'Ain Al-Basha - Al-Quds Street'}
+                <p className="text-xs font-black text-zinc-800">
+                  {isAr ? (locationInfo.addressAr || 'عين الباشا - شارع القدس') : (locationInfo.addressEn || 'Ain Al-Basha - Al-Quds Street')}
                 </p>
               </div>
             </div>
@@ -155,8 +155,8 @@ export default async function ContactPage({ params }: { params: Promise<{ locale
                 <span className="text-[11px] font-bold text-zinc-500 block uppercase tracking-wider">
                   {isAr ? 'ساعات الدوام' : 'Working Hours'}
                 </span>
-                <p className="text-xs font-bold text-zinc-800 truncate">
-                  {isAr ? 'السبت - الخميس: 10ص – 10م' : 'Sat – Thu: 10AM – 10PM'}
+                <p className="text-xs font-bold text-zinc-800">
+                  {isAr ? (locationInfo.hoursAr || 'يومياً: 11:30 صباحاً – 12:30 بعد منتصف الليل') : (locationInfo.hoursEn || 'Daily: 11:30 AM – 12:30 AM')}
                 </p>
               </div>
             </div>

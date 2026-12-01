@@ -12,7 +12,9 @@ export default async function PrivacyPage({ params }: { params: Promise<{ locale
     titleAr: 'سياسة الخصوصية وحماية البيانات',
     titleEn: 'Privacy & Data Protection Policy',
     introAr: 'نحن في محل غزل للمكياجات ومستحضرات التجميل (عين الباشا - الأردن) نلتزم التزاماً كاملاً بحماية خصوصيتكِ وسرية بياناتكِ الشخصية وفق أعلى المعايير القانونية والأخلاقية.',
-    introEn: 'At Ghazal Cosmetics & More (Ain Al-Basha, Jordan), we are deeply committed to safeguarding your privacy and personal data in accordance with the highest legal standards.'
+    introEn: 'At Ghazal Cosmetics & More (Ain Al-Basha, Jordan), we are deeply committed to safeguarding your privacy and personal data in accordance with the highest legal standards.',
+    contentAr: '',
+    contentEn: ''
   };
 
   const cms = await getCMSContent('privacy_policy', defaultPrivacy);
@@ -32,6 +34,11 @@ export default async function PrivacyPage({ params }: { params: Promise<{ locale
           <p className="text-zinc-600 max-w-2xl mx-auto text-sm md:text-base leading-relaxed">
             {isAr ? cms.introAr : cms.introEn}
           </p>
+          {(isAr ? cms.contentAr : cms.contentEn) && (
+            <div className="mt-4 max-w-3xl mx-auto text-sm text-zinc-700 leading-relaxed whitespace-pre-line bg-zinc-50 border border-zinc-200 rounded-xl p-4">
+              {isAr ? cms.contentAr : cms.contentEn}
+            </div>
+          )}
         </div>
 
         {/* Content Card */}

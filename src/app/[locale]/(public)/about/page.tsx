@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { Sparkles, ShieldCheck, Heart, Award, Star } from 'lucide-react';
+import { getCMSContent } from '@/lib/cms';
+import { Sparkles, ShieldCheck, Heart, Star } from 'lucide-react';
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
@@ -13,38 +14,42 @@ export default async function AboutPage({ params }: { params: Promise<{ locale: 
   const { locale = 'ar' } = await params;
   const isAr = locale === 'ar';
 
+  const cms = await getCMSContent('brand_story', {
+    titleAr: 'عن غزل — مستحضرات التجميل والمكياج والعناية',
+    titleEn: 'About Ghazal — Cosmetics & Care',
+    introAr: 'وجهتكِ الأولى في عين الباشا - شارع القدس للحصول على أفضل ماركات المكياج والعناية والعطور.',
+    introEn: 'Your premier beauty destination in Ain Al-Basha - Al-Quds Street & Jordan for quality makeup and skincare.',
+    contentAr:
+      'تأسس محل غزل للمكياج في عين الباشا - شارع القدس ليكون أكثر من مجرد متجر تجميل؛ بل مساحة تلهم كل سيدة وفتاة لاكتشاف جمالها الحقيقي والتعبير عن أنوثتها وثقتها بنفسها.\n\nانطلقنا من شغف عميق بتوفير مستحضرات التجميل ومستلزمات العناية بالبشرة والشعر ذات الجودة الموثوقة، بعد أن لمسنا حاجة زبائننا في عين الباشا - شارع القدس والمناطق المجاورة إلى وجهة متميزة توفر أفضل الماركات وخلوها التام من المنتجات مجهولة المصدر.\n\nنحرص في «غزل» على التعامل المباشر مع الوكلاء الرسميين والموردين المعتمدين لأشهر العلامات العالمية مثل Maybelline, L\'Oréal Paris, NYX Professional, The Ordinary, Laneige, CeraVe، إضافة إلى تشكيلاتنا الحصرية من العطور الفاخرة، والإكسسوارات، وأدوات التجميل المتطورة.',
+    contentEn:
+      'Welcome to Ghazal Cosmetics & Beauty Store in Ain Al-Basha — your premier destination for genuine cosmetics, advanced skincare, luxury haircare, and signature fragrances. We are committed to offering 100% authentic products from leading international beauty brands at unbeatable prices.',
+  });
+
+  const bodyText = isAr ? (cms.contentAr || '') : (cms.contentEn || '');
+  const paragraphs = bodyText.split(/\n{2,}|\n/).map((p: string) => p.trim()).filter(Boolean);
+
   return (
     <div className="container mx-auto px-4 md:px-6 py-12 md:py-16 font-sans" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="max-w-4xl mx-auto bg-white border border-zinc-200/80 rounded-2xl p-6 md:p-10 shadow-sm">
-        
         {/* Header */}
         <div className="border-b border-zinc-200 pb-6 mb-8 text-center md:text-start">
           <div className="inline-flex items-center gap-2 bg-pink-50 text-[#E6007E] border border-pink-100 px-3 py-1 rounded-full text-xs font-bold mb-3">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>قصة علامة غزل — عين الباشا - شارع القدس</span>
+            <span>{isAr ? 'قصة علامة غزل — عين الباشا - شارع القدس' : 'Ghazal Brand Story — Ain Al-Basha'}</span>
           </div>
           <h1 className="text-3xl md:text-4xl font-extrabold font-heading text-zinc-900">
-            {isAr ? 'عن غزل — مستحضرات التجميل والمكياج والعناية' : 'About Ghazal — Cosmetics & Care'}
+            {isAr ? cms.titleAr : cms.titleEn}
           </h1>
           <p className="text-zinc-500 text-sm mt-2">
-            {isAr
-              ? 'وجهتكِ الأولى في عين الباشا - شارع القدس للحصول على أفضل ماركات المكياج والعناية والعطور.'
-              : 'Your premier beauty destination in Ain Al-Basha - Al-Quds Street & Jordan for quality makeup and skincare.'}
+            {isAr ? (cms.introAr || 'وجهتكِ الأولى في عين الباشا - شارع القدس للحصول على أفضل ماركات المكياج والعناية والعطور.') : (cms.introEn || 'Your premier beauty destination in Ain Al-Basha - Al-Quds Street & Jordan.')}
           </p>
         </div>
 
-        {/* Story content */}
-        <div className="space-y-6 text-zinc-700 text-base leading-relaxed">
-          <p>
-            تأسس <strong>محل غزل للمكياج</strong> في عين الباشا - شارع القدس ليكون أكثر من مجرد متجر تجميل؛ بل مساحة تلهم كل سيدة وفتاة لاكتشاف جمالها الحقيقي والتعبير عن أنوثتها وثقتها بنفسها.
-          </p>
-          <p>
-            انطلقنا من شغف عميق بتوفير مستحضرات التجميل ومستلزمات العناية بالبشرة والشعر ذات الجودة الموثوقة، بعد أن لمسنا حاجة زبائننا في عين الباشا - شارع القدس والمناطق المجاورة إلى وجهة متميزة توفر أفضل الماركات وخلوها التام من المنتجات مجهولة المصدر.
-          </p>
-          <p>
-            نحرص في «غزل» على التعامل المباشر مع الوكلاء الرسميين والموردين المعتمدين لأشهر العلامات العالمية مثل: 
-            <strong> Maybelline, L&apos;Oréal Paris, NYX Professional, The Ordinary, Laneige, CeraVe</strong>، إضافة إلى تشكيلاتنا الحصرية من العطور الفاخرة، والإكسسوارات، وأدوات التجميل المتطورة.
-          </p>
+        {/* Story content from CMS */}
+        <div className="space-y-4 text-zinc-700 text-base leading-relaxed">
+          {paragraphs.map((para: string, idx: number) => (
+            <p key={idx}>{para}</p>
+          ))}
         </div>
 
         {/* Pillars / Values Grid */}
@@ -85,7 +90,6 @@ export default async function AboutPage({ params }: { params: Promise<{ locale: 
             </p>
           </div>
         </div>
-
       </div>
     </div>
   );

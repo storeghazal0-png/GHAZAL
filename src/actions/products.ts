@@ -188,7 +188,7 @@ export async function createProduct(formData: FormData) {
               shade: v.shade || null,
               colorName: v.colorName || null,
               colorHex: v.colorHex || null,
-              imageUrl: v.imageUrl || null,
+              imageUrl: v.imageUrl || (variantType === 'NONE' ? (imageUrl || null) : null),
               barcode: v.barcode || null,
               sku: v.sku || `${sku}-${Math.floor(100 + Math.random() * 900)}`,
               price: Number(v.price),
@@ -287,12 +287,17 @@ export async function updateProduct(productId: string, formData: FormData) {
       (rawChannel === 'POS') ? 'POS' : 'SHARED';
 
     const isVisible = channel !== 'POS' && formData.get('isVisible') !== 'false';
+    const hasIsFeatured = formData.has('isFeatured');
     const isFeatured = formData.get('isFeatured') === 'true';
     const tag = (formData.get('tag') as string)?.trim() || null;
     const categoryId = formData.get('categoryId') as string;
+    const hasBrandId = formData.has('brandId');
     const brandId = (formData.get('brandId') as string) || null;
+    const hasGenderId = formData.has('genderId');
     const genderId = (formData.get('genderId') as string) || null;
+    const hasSeasonId = formData.has('seasonId');
     const seasonId = (formData.get('seasonId') as string) || null;
+    const hasFamilyId = formData.has('familyId');
     const familyId = (formData.get('familyId') as string) || null;
     const variantType = normalizeVariantType(formData.get('variantType'));
 
@@ -304,10 +309,11 @@ export async function updateProduct(productId: string, formData: FormData) {
       try { variants = JSON.parse(variantsJson); } catch {}
     }
 
-    // Handle accords
+    // Handle accords (only overwrite if explicitly submitted)
+    const hasAccords = formData.has('accords');
     let accords: Array<{ accordId: string; value: number; order: number }> = [];
     const accordsJson = formData.get('accords') as string;
-    if (accordsJson) {
+    if (hasAccords && accordsJson) {
       try {
         const parsed = JSON.parse(accordsJson);
         accords = parsed.map((a: any, idx: number) => ({
@@ -318,41 +324,45 @@ export async function updateProduct(productId: string, formData: FormData) {
       } catch {}
     }
 
-    // Handle similar products
+    // Handle similar products (only overwrite if explicitly submitted)
+    const hasSimilarProducts = formData.has('similarProductIds');
     let similarProductIds: string[] = [];
     const similarJson = formData.get('similarProductIds') as string;
-    if (similarJson) {
+    if (hasSimilarProducts && similarJson) {
       try { similarProductIds = JSON.parse(similarJson); } catch {}
     }
 
     // Handle image
     let imageUrl = '';
+    const removeMainImage = formData.get('removeMainImage') === 'true';
     const imageFile = formData.get('image') as File;
     if (imageFile && imageFile.size > 0) {
       imageUrl = await saveUploadedImage(imageFile);
     }
 
     try {
-      // Upsert product
+      // Update product while preserving any optional metadata omitted by the form
+      const updateData: Record<string, any> = {
+        nameAr,
+        nameEn,
+        sku,
+        shortDescription,
+        longDescription,
+        channel,
+        isVisible,
+        reviewReasons: tag ? `TAG:${tag}` : null,
+        categoryId,
+        variantType,
+      };
+      if (hasIsFeatured) updateData.isFeatured = isFeatured;
+      if (hasBrandId) updateData.brandId = brandId;
+      if (hasGenderId) updateData.genderId = genderId;
+      if (hasSeasonId) updateData.seasonId = seasonId;
+      if (hasFamilyId) updateData.familyId = familyId;
+
       await prisma.product.update({
         where: { id: productId },
-        data: {
-          nameAr,
-          nameEn,
-          sku,
-          shortDescription,
-          longDescription,
-          channel,
-          isVisible,
-          isFeatured,
-          reviewReasons: tag ? `TAG:${tag}` : null,
-          categoryId,
-          brandId: null,
-          genderId,
-          seasonId,
-          familyId,
-          variantType,
-        }
+        data: updateData
       });
 
       // Safe variant update/reconciliation: avoid cascade FK deletions on SaleItem
@@ -368,13 +378,24 @@ export async function updateProduct(productId: string, formData: FormData) {
         for (let idx = 0; idx < variants.length; idx++) {
           const v = variants[idx];
           const existing = (v.id ? existingVariants.find(ev => ev.id === v.id) : null) || existingVariants[idx];
+          const requestedVariantImage = typeof v.imageUrl === 'string' ? v.imageUrl.trim() : '';
+          let resolvedVariantImageUrl: string | null;
+          if (requestedVariantImage === '__REMOVE__') {
+            resolvedVariantImageUrl = null;
+          } else if (variantType === 'NONE' && imageUrl) {
+            resolvedVariantImageUrl = imageUrl;
+          } else if (variantType === 'NONE' && removeMainImage) {
+            resolvedVariantImageUrl = null;
+          } else {
+            resolvedVariantImageUrl = requestedVariantImage || existing?.imageUrl || null;
+          }
 
           const variantData = {
             size: v.size || 'Standard',
             shade: v.shade || null,
             colorName: v.colorName || null,
             colorHex: v.colorHex || null,
-            imageUrl: v.imageUrl || existing?.imageUrl || null,
+            imageUrl: resolvedVariantImageUrl,
             barcode: v.barcode || null,
             sku: v.sku || (existing?.sku || `${sku}-${(idx + 1).toString().padStart(2, '0')}`),
             price: Number(v.price),
@@ -424,44 +445,50 @@ export async function updateProduct(productId: string, formData: FormData) {
         }
       }
 
-      // Update accords: delete all and re-create
-      await prisma.productAccord.deleteMany({ where: { productId } });
-      if (accords.length > 0) {
-        await prisma.productAccord.createMany({
-          data: accords.map((a) => ({
-            productId,
-            accordId: a.accordId,
-            value: a.value,
-            order: a.order,
-          }))
-        });
-      }
-
-      // Update similar products
-      await prisma.productSimilar.deleteMany({ where: { productId } });
-      if (similarProductIds.length > 0) {
-        // Filter out self-references
-        const validIds = similarProductIds.filter(id => id !== productId);
-        if (validIds.length > 0) {
-          await prisma.productSimilar.createMany({
-            data: validIds.map((similarId, idx) => ({
+      // Update accords only when explicitly present in form submission
+      if (hasAccords) {
+        await prisma.productAccord.deleteMany({ where: { productId } });
+        if (accords.length > 0) {
+          await prisma.productAccord.createMany({
+            data: accords.map((a) => ({
               productId,
-              similarId,
-              order: idx,
+              accordId: a.accordId,
+              value: a.value,
+              order: a.order,
             }))
           });
         }
       }
 
-      // Update image if provided
+      // Update similar products only when explicitly present in form submission
+      if (hasSimilarProducts) {
+        await prisma.productSimilar.deleteMany({ where: { productId } });
+        if (similarProductIds.length > 0) {
+          // Filter out self-references
+          const validIds = similarProductIds.filter(id => id !== productId);
+          if (validIds.length > 0) {
+            await prisma.productSimilar.createMany({
+              data: validIds.map((similarId, idx) => ({
+                productId,
+                similarId,
+                order: idx,
+              }))
+            });
+          }
+        }
+      }
+
+      // Update main image only when a new image is uploaded or removal is requested
       if (imageUrl) {
         await prisma.productImage.deleteMany({ where: { productId } });
         await prisma.productImage.create({
           data: { productId, url: imageUrl, isMain: true, alt: nameAr }
         });
+      } else if (removeMainImage) {
+        await prisma.productImage.deleteMany({ where: { productId } });
       }
     } catch (e) {
-      console.warn('Prisma updateProduct offline fallback');
+      console.warn('Prisma updateProduct offline fallback:', e);
     }
 
     // Update in-memory catalog for immediate POS & storefront synchronization

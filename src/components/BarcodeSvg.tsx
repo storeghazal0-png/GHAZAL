@@ -7,59 +7,77 @@ interface BarcodeSvgProps {
   value: string;
   height?: number;
   barHeight?: number;
+  widthPercent?: number;
+  quietZoneModules?: number;
   className?: string;
   showText?: boolean;
   textSize?: number;
+  textWeight?: number;
 }
 
 export function BarcodeSvg({
   value,
-  height = 56,
-  barHeight = 40,
+  height = 54,
+  barHeight = 44,
+  widthPercent = 92,
+  quietZoneModules = 12,
   className = '',
   showText = true,
-  textSize = 11,
+  textSize = 18,
+  textWeight = 700,
 }: BarcodeSvgProps) {
   if (!value) return null;
 
-  const { bars, totalWidth, validText } = encodeCode128B(value);
-  const totalSvgHeight = showText ? barHeight + 16 : barHeight;
+  const actualBarHeight = Math.max(20, Math.min(140, Math.round(barHeight || height)));
+  const { bars, totalWidth, validText } = encodeCode128B(value, quietZoneModules);
 
   return (
-    <div className={`inline-flex flex-col items-center justify-center ${className}`}>
+    <div
+      className={`w-full flex flex-col items-center justify-center bg-white py-1 ${className}`}
+      style={{ breakInside: 'avoid' }}
+    >
       <svg
-        viewBox={`0 0 ${totalWidth} ${totalSvgHeight}`}
-        className="w-full h-auto max-w-full"
-        style={{ maxHeight: `${height}px` }}
-        preserveAspectRatio="xMidYMid meet"
+        viewBox={`0 0 ${totalWidth} ${actualBarHeight}`}
+        style={{
+          width: `${Math.max(40, Math.min(100, widthPercent))}%`,
+          height: `${actualBarHeight}px`,
+          display: 'block',
+          background: '#FFFFFF',
+        }}
+        preserveAspectRatio="none"
         shapeRendering="crispEdges"
       >
-        <rect width={totalWidth} height={totalSvgHeight} fill="#FFFFFF" />
+        <rect width={totalWidth} height={actualBarHeight} fill="#FFFFFF" />
         {bars.map((bar, idx) => (
           <rect
             key={idx}
             x={bar.x}
-            y={2}
+            y={0}
             width={bar.width}
-            height={barHeight}
+            height={actualBarHeight}
             fill="#000000"
           />
         ))}
-        {showText && (
-          <text
-            x={totalWidth / 2}
-            y={barHeight + 12}
-            textAnchor="middle"
-            fontFamily="monospace"
-            fontSize={textSize}
-            fontWeight="bold"
-            letterSpacing="2px"
-            fill="#000000"
-          >
-            {validText}
-          </text>
-        )}
       </svg>
+      {showText && (
+        <div
+          dir="ltr"
+          style={{
+            marginTop: '3px',
+            fontSize: `${textSize}px`,
+            fontWeight: textWeight,
+            lineHeight: 1.15,
+            fontFamily: 'monospace',
+            letterSpacing: '1.5px',
+            color: '#000000',
+            textAlign: 'center',
+            width: '100%',
+            wordBreak: 'break-all',
+          }}
+        >
+          {validText}
+        </div>
+      )}
     </div>
   );
 }

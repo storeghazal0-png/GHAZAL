@@ -45,7 +45,6 @@ export function AdminSidebar({ employeeName, roleName = 'ADMIN' }: AdminSidebarP
       title: 'نقطة البيع (POS)',
       items: [
         { href: '/admin/pos/sales', label: 'مبيعات الكاشير بالفرع', icon: ShoppingBag },
-        { href: '/admin/pos/printing', label: 'طباعة الإيصالات والباركود', icon: Printer },
         { href: '/admin/pos/download', label: 'تحميل برنامج الكاشير (EXE & ZIP)', icon: Download },
       ]
     },
@@ -76,6 +75,7 @@ export function AdminSidebar({ employeeName, roleName = 'ADMIN' }: AdminSidebarP
     {
       title: 'إدارة النظام والمتجر',
       items: [
+        { href: '/admin/settings/printing', label: 'الطباعة والفواتير والملصقات', icon: Printer, badge: 'موحّد' },
         { href: '/admin/employees', label: 'الموظفون والصلاحيات', icon: Users },
         { href: '/admin/content', label: 'إدارة واجهة المتجر (CMS)', icon: FileCode },
         { href: '/admin/system-resources', label: 'موارد النظام و Supabase', icon: Database },

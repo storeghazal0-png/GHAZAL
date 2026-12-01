@@ -177,11 +177,12 @@ export function ProductShowcase({
           {/* Active Variant Hint Badge on Image (Hide if default / standard / standerd) */}
           {selectedVariant && (
             selectedVariant.shade || 
+            selectedVariant.colorName ||
             selectedVariant.scent || 
             (selectedVariant.size && !['standard', 'standerd', 'قياسي', 'افتراضي', 'default'].includes(selectedVariant.size.trim().toLowerCase()))
           ) && (
             <div className="absolute bottom-2 start-2 end-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-bold py-0.5 px-2 rounded-md text-center truncate pointer-events-none">
-              {selectedVariant.shade || selectedVariant.scent || selectedVariant.size}
+              {selectedVariant.shade || selectedVariant.colorName || selectedVariant.scent || selectedVariant.size}
             </div>
           )}
         </div>

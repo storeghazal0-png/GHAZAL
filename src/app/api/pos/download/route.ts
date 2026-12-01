@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-// GitHub Release asset URL (115MB GHAZAL POS Setup bundle)
-const GITHUB_RELEASE_ZIP_URL = 'https://github.com/storeghazal0-png/GHAZAL/releases/download/v1.0.0/GHAZAL-POS-Setup.zip';
+// GitHub Release asset URL (GHAZAL POS Setup v1.2.0 bundle)
+const GITHUB_RELEASE_ZIP_URL = 'https://github.com/storeghazal0-png/GHAZAL/releases/download/v1.2.0/GHAZAL-POS-Setup.zip';
 const GITHUB_RAW_SQL_URL = 'https://raw.githubusercontent.com/storeghazal0-png/GHAZAL/main/public/downloads/ghazal-database-schema.sql';
 const GITHUB_RAW_BAT_URL = 'https://raw.githubusercontent.com/storeghazal0-png/GHAZAL/main/public/downloads/run-pos.bat';
 

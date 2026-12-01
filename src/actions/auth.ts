@@ -552,9 +552,12 @@ export async function requestPasswordResetCode(email: string): Promise<{ success
       return { success: false, error: 'تعذر إرسال كود التحقق عبر البريد: ' + (emailRes.error || 'يرجى مراجعة اتصال Resend') };
     }
 
+    const deliveredTarget = emailRes.deliveredTo || cleanEmail;
     return { 
       success: true, 
-      message: `تم إرسال كود التحقق بنجاح إلى البريد الإلكتروني (${cleanEmail})` 
+      message: deliveredTarget !== cleanEmail
+        ? `تم إرسال كود التحقق إلى البريد المعتمد (${deliveredTarget}) لحساب (${cleanEmail})`
+        : `تم إرسال كود التحقق بنجاح إلى البريد الإلكتروني (${cleanEmail})`
     };
   } catch (err: any) {
     console.error('requestPasswordResetCode error:', err);

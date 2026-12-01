@@ -1130,6 +1130,14 @@ export async function processPOSReturn(data: {
                   notes: sale.notes ? `${sale.notes} | ${modificationNote}` : modificationNote
                 }
               });
+              if (sale.invoice) {
+                await tx.invoice.update({
+                  where: { id: sale.invoice.id },
+                  data: {
+                    paymentStatus: 'REFUNDED'
+                  }
+                });
+              }
             } catch {}
           } else {
             // MODIFY_INVOICE: Deduct or remove returned items
@@ -1163,16 +1171,19 @@ export async function processPOSReturn(data: {
               });
 
               if (sale.invoice) {
-                const newInvNum = sale.invoice.number && !sale.invoice.number.includes('-MOD')
-                  ? `${sale.invoice.number}-MOD`
-                  : sale.invoice.number;
+                const baseNum = String(sale.invoice.number || sale.reference);
+                const candidateMod = baseNum.includes('-MOD') ? baseNum : `${baseNum}-MOD`;
+                const existingMod = candidateMod !== baseNum
+                  ? await tx.invoice.findUnique({ where: { number: candidateMod }, select: { id: true } })
+                  : null;
+                const newInvNum = existingMod ? `${candidateMod}-${Date.now().toString().slice(-4)}` : candidateMod;
                 await tx.invoice.update({
                   where: { id: sale.invoice.id },
                   data: {
                     number: newInvNum,
-                    total: dbNewTotal,
-                    subtotal: dbNewTotal,
-                    notes: modificationNote
+                    grossTotalFils: dbNewTotal,
+                    netSubtotalFils: dbNewTotal,
+                    paymentStatus: remainingItems.length === 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED'
                   }
                 });
               }
@@ -1243,6 +1254,10 @@ export async function processPOSReturn(data: {
           returnRecord: result,
           returnMode,
           isModified: returnMode === 'MODIFY_INVOICE',
+          newTotalFils: returnMode === 'MODIFY_INVOICE' ? Math.max(0, sale.total - calculatedTotalReturn) : 0,
+          newInvoiceNumber: returnMode === 'MODIFY_INVOICE'
+            ? (String(sale.invoice?.number || sale.reference).includes('-MOD') ? String(sale.invoice?.number || sale.reference) : `${sale.invoice?.number || sale.reference}-MOD`)
+            : (sale.invoice?.number || sale.reference),
           modificationNote,
           refundAmountFils: calculatedTotalReturn
         };
@@ -1526,7 +1541,7 @@ export async function getPOSReturnsLog(filters?: {
 export async function getSaleForReturn(reference: string) {
   try {
     await requirePermission('pos:access');
-    const cleanRef = reference.trim();
+    const cleanRef = reference.trim().replace(/^#/, '');
     if (!cleanRef) return { success: false, error: 'يرجى إدخال رقم الفاتورة أو المرجع' };
 
     let sale: any = null;
@@ -1536,7 +1551,8 @@ export async function getSaleForReturn(reference: string) {
           OR: [
             { reference: cleanRef },
             { id: cleanRef },
-            { invoice: { number: cleanRef } }
+            { invoice: { number: cleanRef } },
+            { invoice: { number: `${cleanRef}-MOD` } }
           ]
         },
         include: {
@@ -2269,7 +2285,7 @@ export async function settleCreditSale(
 export async function getSaleDetailsForReceipt(query: string) {
   try {
     await requirePermission('pos:access');
-    const clean = query.trim();
+    const clean = query.trim().replace(/^#/, '');
     if (!clean) return { success: false, error: 'رقم الفاتورة مطلوب' };
 
     const sale = await prisma.sale.findFirst({
@@ -2277,7 +2293,8 @@ export async function getSaleDetailsForReceipt(query: string) {
         OR: [
           { reference: clean },
           { id: clean },
-          { invoice: { number: clean } }
+          { invoice: { number: clean } },
+          { invoice: { number: `${clean}-MOD` } }
         ]
       },
       include: {

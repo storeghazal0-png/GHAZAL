@@ -419,11 +419,11 @@ ipcMain.handle('printer-test', async (_event, request: { kind: string; printerNa
 ipcMain.handle('export-receipt-pdf', async (_event, payload: PrintReceiptPayload) => {
   const settings = payload.settings || {};
   const rows = payload.items.map(item => `<tr><td>${String(item.name).replace(/[&<>]/g, '')}</td><td>${item.quantity}</td><td>${(item.totalFils / 1000).toFixed(3)}</td></tr>`).join('');
-  const html = `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><style>@page{margin:0}body{font-family:Arial,Tahoma,sans-serif;width:72mm;margin:0;padding:5mm;color:#000}h1{text-align:center;font-size:20px}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px dotted #777}td:last-child{direction:ltr;text-align:left}</style><h1>GHAZAL</h1><div>${settings.receiptHeader || 'محل غزل للمكياج والعناية'}</div><div>رقم: ${payload.invoiceNumber || payload.reference}</div><hr><table><tbody>${rows}</tbody></table><hr><b>الإجمالي: ${(payload.grossTotalFils / 1000).toFixed(3)} د.أ</b><p>${settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️'}</p></html>`;
-  const win = new BrowserWindow({ show: false, width: 320, height: 600, webPreferences: { nodeIntegration: false, contextIsolation: true } });
+  const html = payload.renderedHtml || `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><style>@page{margin:0}body{font-family:Arial,Tahoma,sans-serif;width:72mm;margin:0;padding:5mm;color:#000}h1{text-align:center;font-size:20px}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px dotted #777}td:last-child{direction:ltr;text-align:left}</style><h1>GHAZAL</h1><div>${settings.receiptHeader || 'محل غزل للمكياج والعناية'}</div><div>رقم: ${payload.invoiceNumber || payload.reference}</div><hr><table><tbody>${rows}</tbody></table><hr><b>الإجمالي: ${(payload.grossTotalFils / 1000).toFixed(3)} د.أ</b><p>${settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️'}</p></html>`;
+  const win = new BrowserWindow({ show: false, width: 340, height: 700, webPreferences: { nodeIntegration: false, contextIsolation: true } });
   try {
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    await win.webContents.executeJavaScript('document.fonts.ready');
+    await win.webContents.executeJavaScript('document.fonts.ready.then(() => Promise.all(Array.from(document.images).map(i => i.decode().catch(() => {}))))');
     const pdf = await win.webContents.printToPDF({ printBackground: true, margins: { marginType: 'none' } });
     const out = path.join(app.getPath('downloads'), `GHAZAL-${payload.invoiceNumber || payload.reference || Date.now()}.pdf`);
     fs.writeFileSync(out, pdf);

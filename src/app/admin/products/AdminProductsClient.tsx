@@ -633,14 +633,19 @@ export function AdminProductsClient({
                     {/* Shades / Variants */}
                     <td className="px-4 py-3 text-sm">
                       <div className="flex flex-wrap gap-1 max-w-[180px]">
-                        {product.variants.map((v: any) => (
-                          <span key={v.id} className="inline-flex items-center gap-1 bg-zinc-100 px-2 py-0.5 rounded-lg text-xs font-medium text-zinc-700 border border-zinc-200">
-                            {v.colorHex && (
-                              <span className="w-2.5 h-2.5 rounded-full inline-block border border-black/10 shrink-0" style={{ backgroundColor: v.colorHex }}></span>
-                            )}
-                            <span>{v.shade || v.size}</span>
-                          </span>
-                        ))}
+                        {product.variants.map((v: any) => {
+                          const normalizedSize = String(v.size || '').trim().toLowerCase();
+                          const isPlaceholder = !normalizedSize || normalizedSize === 'standard' || normalizedSize === 'standerd' || normalizedSize === 'default' || normalizedSize === 'عادي';
+                          const label = v.shade || v.colorName || (!isPlaceholder ? v.size : 'منتج بسيط');
+                          return (
+                            <span key={v.id} className="inline-flex items-center gap-1 bg-zinc-100 px-2 py-0.5 rounded-lg text-xs font-medium text-zinc-700 border border-zinc-200">
+                              {v.colorHex && (
+                                <span className="w-2.5 h-2.5 rounded-full inline-block border border-black/10 shrink-0" style={{ backgroundColor: v.colorHex }}></span>
+                              )}
+                              <span>{label}</span>
+                            </span>
+                          );
+                        })}
                         {product.variants.length === 0 && <span className="text-xs text-zinc-400">لا درجات</span>}
                       </div>
                     </td>
