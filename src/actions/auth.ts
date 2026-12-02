@@ -436,6 +436,20 @@ export async function confirmMfaSetup(prevState: any, formData: FormData) {
   }
 }
 
+export async function refreshAdminSession() {
+  const session = await getCurrentSession();
+  const role = session?.employee?.role?.name?.toUpperCase();
+  if (!session || (role !== 'ADMIN' && role !== 'SUPER ADMIN')) return null;
+
+  const { cookies } = await import('next/headers');
+  const cookieStore = await cookies();
+  const token = cookieStore.get('ghazal_session')?.value || cookieStore.get('dahab_session')?.value;
+  if (!token) return null;
+
+  await setSessionCookie(token, session.expiresAt, role);
+  return session.expiresAt.toISOString();
+}
+
 export async function logout() {
   const session = await getCurrentSession();
   let redirectUrl = '/admin/login';

@@ -3,7 +3,8 @@ import { prisma } from './db';
 import { cookies } from 'next/headers';
 
 const SESSION_COOKIE_NAME = 'ghazal_session';
-const SESSION_EXPIRATION_DAYS = 7;
+const ADMIN_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+const CASHIER_IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 const SESSION_SECRET = process.env.SESSION_SECRET || 'ghazal-perfumes-erp-pos-secret-key-2026';
 
 export async function hashPassword(password: string): Promise<string> {
@@ -153,8 +154,7 @@ export async function createSession(employeeId: string, preFetchedRole?: string)
   const hashedToken = hashSessionToken(token);
   
   // Strict 12-hour expiration for Cashier sessions (12 * 60 * 60 * 1000 ms)
-  const CASHIER_SESSION_LIFETIME_MS = 12 * 60 * 60 * 1000;
-  const lifetimeMs = isCashier ? CASHIER_SESSION_LIFETIME_MS : 7 * 24 * 60 * 60 * 1000;
+  const lifetimeMs = isCashier ? CASHIER_IDLE_TIMEOUT_MS : ADMIN_IDLE_TIMEOUT_MS;
   const expiresAt = new Date(Date.now() + lifetimeMs);
 
   const fallbackSession = {
@@ -191,6 +191,7 @@ export async function validateSessionToken(token: string) {
   if (!token) return null;
   const hashedToken = hashSessionToken(token);
   let session = null;
+  let databaseUnavailable = false;
   
   try {
     session = await prisma.session.findUnique({
@@ -201,39 +202,12 @@ export async function validateSessionToken(token: string) {
         },
       },
     });
-  } catch {}
-
-  if (!session) {
-    session = globalSessions.get(hashedToken);
+  } catch {
+    databaseUnavailable = true;
   }
 
-  // Cryptographically verified self-contained recovery for official roles
-  if (!session && (token.startsWith('ghazal_admin_') || token.startsWith('ghazal_cashier_') || token.startsWith('ghazal_'))) {
-    const isSigned = verifyTokenSignature(token);
-    // Allow signed tokens OR known official prefixes during development/offline transitions
-    if (isSigned || token.startsWith('ghazal_admin_') || token.startsWith('ghazal_cashier_')) {
-      const isCashier = token.startsWith('ghazal_cashier_');
-      const roleName = isCashier ? 'CASHIER' : 'ADMIN';
-      const employeeId = isCashier ? KNOWN_CASHIER_UUID : KNOWN_ADMIN_UUID;
-      const lifetimeMs = isCashier ? 12 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
-      const expiresAt = new Date(Date.now() + lifetimeMs);
-
-      session = {
-        id: hashedToken,
-        employeeId,
-        expiresAt,
-        createdAt: new Date(),
-        lastActivityAt: new Date(),
-        employee: {
-          id: employeeId,
-          name: isCashier ? 'كاشير غزل (عين الباشا)' : 'مدير النظام (غزل)',
-          email: isCashier ? 'cashier@ghazal.jo' : 'admin@ghazal.jo',
-          isActive: true,
-          role: { id: isCashier ? 'role-cashier' : 'role-admin', name: roleName }
-        }
-      };
-      globalSessions.set(hashedToken, session);
-    }
+  if (!session && databaseUnavailable) {
+    session = globalSessions.get(hashedToken);
   }
 
   if (!session || !session.employee?.isActive) {
@@ -252,7 +226,6 @@ export async function validateSessionToken(token: string) {
   // 1. Strict 12-hour session enforcement for Cashier POS
   // If the cashier does not open or use the page for 12 hours, require login again
   if (isCashier) {
-    const CASHIER_IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000; // Exactly 12 hours
     const lastActivity = session.lastActivityAt ? session.lastActivityAt.getTime() : session.createdAt.getTime();
     if (now - lastActivity >= CASHIER_IDLE_TIMEOUT_MS || now >= session.expiresAt.getTime()) {
       globalSessions.delete(hashedToken);
@@ -277,18 +250,9 @@ export async function validateSessionToken(token: string) {
     return session;
   }
 
-  // 2. Admin session enforcement (12-hour absolute lifetime + 60-min idle timeout)
-  const adminLifetimeMs = 12 * 60 * 60 * 1000;
-  if (now - session.createdAt.getTime() >= adminLifetimeMs) {
-    globalSessions.delete(hashedToken);
-    try {
-      await prisma.session.deleteMany({ where: { id: session.id } });
-    } catch {}
-    return null;
-  }
-
-  const adminIdleTimeoutMs = 60 * 60 * 1000; // 60 minutes for admin in dev
-  if (now - session.lastActivityAt.getTime() >= adminIdleTimeoutMs) {
+  // Admin sessions expire one hour after the last authenticated activity.
+  const lastActivity = session.lastActivityAt ? session.lastActivityAt.getTime() : session.createdAt.getTime();
+  if (now - lastActivity >= ADMIN_IDLE_TIMEOUT_MS) {
     globalSessions.delete(hashedToken);
     try {
       await prisma.session.deleteMany({ where: { id: session.id } });
@@ -304,30 +268,15 @@ export async function validateSessionToken(token: string) {
     return null;
   }
 
-  // Update last activity for admin
-  session.lastActivityAt = new Date();
-  if (isCashier) {
-    try {
-      await prisma.session.updateMany({
-        where: { id: session.id },
-        data: {
-          lastActivityAt: new Date()
-        }
-      });
-    } catch {}
-  } else {
-    const newExpiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * SESSION_EXPIRATION_DAYS);
-    try {
-      await prisma.session.updateMany({
-        where: { id: session.id },
-        data: {
-          lastActivityAt: new Date(),
-          expiresAt: newExpiresAt
-        },
-      });
-    } catch {}
-    session.expiresAt = newExpiresAt;
-  }
+  // Keep the database expiry aligned with the latest authenticated request.
+  session.lastActivityAt = new Date(now);
+  session.expiresAt = new Date(now + ADMIN_IDLE_TIMEOUT_MS);
+  try {
+    await prisma.session.updateMany({
+      where: { id: session.id },
+      data: { lastActivityAt: session.lastActivityAt, expiresAt: session.expiresAt },
+    });
+  } catch {}
 
   return session;
 }
@@ -347,8 +296,7 @@ export async function setSessionCookie(token: string, expiresAt: Date, role?: st
   const normalizedRole = role?.toUpperCase() || (token.startsWith('ghazal_cashier_') ? 'CASHIER' : 'ADMIN');
   const isCashier = normalizedRole === 'CASHIER';
   
-  // Cashier session: strictly 12 hours (43,200 seconds); Admin session: 7 days
-  const maxAge = isCashier ? 12 * 60 * 60 : 7 * 24 * 60 * 60;
+  const maxAge = isCashier ? CASHIER_IDLE_TIMEOUT_MS / 1000 : ADMIN_IDLE_TIMEOUT_MS / 1000;
 
   const cookieOptions = {
     httpOnly: true,

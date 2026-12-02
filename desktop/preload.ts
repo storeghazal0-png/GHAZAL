@@ -42,6 +42,7 @@ export interface PrintReceiptPayload {
     shopSubtitle?: string;
     shopAddress?: string;
     shopPhone?: string;
+    thankYouMessage?: string;
     receiptFooter?: string;
     showBarcodeOnReceipt?: boolean;
   };

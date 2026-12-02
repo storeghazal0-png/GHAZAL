@@ -31,6 +31,10 @@ describe('Thermal Printing Schema & Defaults', () => {
     expect(DEFAULT_PRINTING_SETTINGS.autoShrinkToFit).toBe(false);
     expect(DEFAULT_PRINTING_SETTINGS.preserveArabicLigatures).toBe(true);
     expect(DEFAULT_PRINTING_SETTINGS.letterSpacingPx).toBe(0);
+    expect(DEFAULT_PRINTING_SETTINGS.receiptHeader).toBe('غزل للمكياج');
+    expect(DEFAULT_PRINTING_SETTINGS.shopSubtitle).toBe('عين الباشا - شارع القدس');
+    expect(DEFAULT_PRINTING_SETTINGS.shopAddress).toBe('');
+    expect(Object.values(DEFAULT_PRINTING_SETTINGS.elementStyles).every((style) => style.fontWeight >= 700)).toBe(true);
   });
 
   it('supports all 8 required font families and enforces 10-60px bounds', () => {
@@ -71,6 +75,22 @@ describe('Thermal Printing Schema & Defaults', () => {
     });
     expect(normalized.printEngine).toBe('windows-normal');
   });
+
+  it('updates legacy receipt headings and semi-bold defaults', () => {
+    const normalized = normalizePrintingSettings({
+      receiptHeader: 'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
+      shopSubtitle: 'غزل لمستحضرات التجميل والعناية الشخصية',
+      shopAddress: 'عين الباشا - شارع القدس',
+      elementStyles: {
+        ...DEFAULT_PRINTING_SETTINGS.elementStyles,
+        base: { fontSize: 30, fontWeight: 600, align: 'right' },
+      },
+    });
+    expect(normalized.receiptHeader).toBe('غزل للمكياج');
+    expect(normalized.shopSubtitle).toBe('عين الباشا - شارع القدس');
+    expect(normalized.shopAddress).toBe('');
+    expect(normalized.elementStyles.base.fontWeight).toBe(700);
+  });
 });
 
 describe('Code 128 Barcode Reliability', () => {
@@ -95,12 +115,32 @@ describe('Code 128 Barcode Reliability', () => {
 });
 
 describe('Unified Receipt Renderer (1:1 Preview & Print)', () => {
+  it('prints an editable thank-you message once when it also appears in the footer', () => {
+    const message = 'شكراً لتسوقكم من محل غزل ❤️';
+    const settings = normalizePrintingSettings({
+      thankYouMessage: message,
+      receiptFooter: `${message}\nسياسة الاستبدال`,
+    });
+    expect(settings.receiptFooter).toBe('سياسة الاستبدال');
+    const rendered = renderReceiptHtmlDocument(settings, RECEIPT_TEST_SCENARIOS[0].data);
+    expect(rendered.bodyHtml.split(message)).toHaveLength(2);
+    expect(rendered.bodyHtml).toContain('سياسة الاستبدال');
+
+    const edited = renderReceiptHtmlDocument(
+      normalizePrintingSettings({ ...settings, thankYouMessage: 'شكراً لزيارتكم' }),
+      RECEIPT_TEST_SCENARIOS[0].data
+    );
+    expect(edited.bodyHtml).toContain('شكراً لزيارتكم');
+  });
+
   it('renders all 12 test scenarios cleanly including 50-item and returned receipts', () => {
     expect(RECEIPT_TEST_SCENARIOS.length).toBe(12);
     for (const sc of RECEIPT_TEST_SCENARIOS) {
       const rendered = renderReceiptHtmlDocument(DEFAULT_PRINTING_SETTINGS, sc.data);
       expect(rendered.documentHtml).toContain(`#${sc.data.invoiceNumber}`);
       expect(rendered.documentHtml).toContain('size: 80mm auto');
+      expect(rendered.documentHtml).toContain('margin: 0;');
+      expect(rendered.documentHtml).toContain('font-weight: 700;');
       expect(rendered.documentHtml).toContain('width: 72.1mm');
       expect(rendered.documentHtml).toContain('<svg');
     }
@@ -123,6 +163,13 @@ describe('Unified Receipt Renderer (1:1 Preview & Print)', () => {
     expect(out.diagnostics.exceedsPaperWidth).toBe(true);
     expect(out.diagnostics.overflowWarningAr).toBeTruthy();
     expect(out.diagnostics.exeCompatibilityWarningAr).toBeTruthy();
+
+    const shifted = renderReceiptHtmlDocument(
+      normalizePrintingSettings({ receiptOffsetXmm: 3 }),
+      RECEIPT_TEST_SCENARIOS[0].data
+    );
+    expect(shifted.diagnostics.exceedsPaperWidth).toBe(true);
+    expect(shifted.scopedCss).toContain('left: 3mm;');
 
     const barcodeIdx = out.bodyHtml.indexOf('data-el="barcode"');
     const storeIdx = out.bodyHtml.indexOf('data-el="storeName"');

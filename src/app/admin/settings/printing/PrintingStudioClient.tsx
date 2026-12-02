@@ -1576,6 +1576,15 @@ export default function PrintingStudioClient({
                   />
                 </div>
                 <div>
+                  <label className="block text-xs font-bold text-zinc-700 mb-1">السطر الثاني في رأس الفاتورة</label>
+                  <input
+                    type="text"
+                    value={settings.shopSubtitle}
+                    onChange={(e) => setSettings((p) => ({ ...p, shopSubtitle: e.target.value }))}
+                    className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
                   <label className="block text-xs font-bold text-zinc-700 mb-1">رقم الهاتف</label>
                   <input
                     type="text"
@@ -1586,7 +1595,7 @@ export default function PrintingStudioClient({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-zinc-700 mb-1">العنوان وساعات الدوام</label>
+                  <label className="block text-xs font-bold text-zinc-700 mb-1">عنوان إضافي وساعات الدوام (اختياري)</label>
                   <input
                     type="text"
                     value={settings.shopAddress}
@@ -1612,6 +1621,28 @@ export default function PrintingStudioClient({
                     className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs"
                   />
                 </div>
+              </div>
+              <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3 flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-700 mb-1">الإزاحة الأفقية للفاتورة (مم)</label>
+                  <input
+                    type="number"
+                    min={-15}
+                    max={15}
+                    step={0.5}
+                    value={settings.receiptOffsetXmm}
+                    onChange={(e) => setSettings((p) => ({ ...p, receiptOffsetXmm: Number(e.target.value) }))}
+                    className="w-28 border border-zinc-300 rounded-xl px-3 py-2 text-xs font-mono"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSettings((p) => ({ ...p, contentAlignment: 'center', receiptOffsetXmm: 0, marginLeftMm: 2, marginRightMm: 2 }))}
+                  className="rounded-xl bg-zinc-900 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+                >
+                  توسيط الفاتورة
+                </button>
+                <span className="text-xs text-zinc-600">القيمة السالبة لليسار والموجبة لليمين.</span>
               </div>
             </section>
           )}

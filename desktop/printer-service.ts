@@ -23,8 +23,10 @@ export class ThermalPrinterService {
     const defaultContentMm = paperMm <= 60 ? 48 : 72.1;
     const contentMm = Math.max(30, Math.min(paperMm, Number(settings.receiptContentWidthMm) || defaultContentMm));
     const fontSize = Math.max(10, Math.min(60, Number(settings.receiptFontSize) || 30));
-    const footerLines = (settings.receiptFooter || 'شكراً لتسوقكم من محل غزل ❤️\nالبضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.')
-      .split('\n').filter(Boolean);
+    const thankYouMessage = settings.thankYouMessage ?? 'شكراً لتسوقكم من محل غزل ❤️';
+    const footerLines = (settings.receiptFooter ?? 'البضاعة المباعة تستبدل خلال 3 أيام مع إبراز أصل الفاتورة بحالتها الأصلية.')
+      .split('\n').filter((line) => line.trim() && line.trim() !== thankYouMessage.trim());
+    const horizontalOffsetMm = Math.max(-15, Math.min(15, Number(settings.receiptOffsetXmm) || 0));
     const showLogo = settings.showShopLogo !== false;
     const rows = payload.items.map((item) => `
       <tr><td><div class="bold">${escapeHtml(item.name)}</div>${item.shade && item.shade !== 'كاش' && item.shade !== 'Standard' ? `<div class="shade">درجة: ${escapeHtml(item.shade)}</div>` : ''}</td>
@@ -34,11 +36,11 @@ export class ThermalPrinterService {
         @page { size: ${paperMm}mm auto; margin: 0; }
         * { box-sizing: border-box; }
         html, body { width: ${paperMm}mm; min-height: 0; margin: 0; padding: 0; overflow: visible !important; zoom: 1 !important; transform: none !important; }
-        body { color: #000; font-family: Arial, Tahoma, sans-serif; font-size: ${fontSize}px; line-height: 1.35; }
-        #receipt { direction: ltr; width: ${contentMm}mm; margin: 0 auto; padding: 1mm 0 3mm; }
+        body { color: #000; font-family: Arial, Tahoma, sans-serif; font-size: ${fontSize}px; font-weight: 700; line-height: 1.35; }
+        #receipt { direction: ltr; width: ${contentMm}mm; margin: 0 auto; padding: 1mm 0 3mm; position: relative; left: ${horizontalOffsetMm}mm; }
         #content { direction: rtl; text-align: right; }
         .center { text-align: center; } .bold { font-weight: 700; } .logo { font-size: 18px; font-weight: 900; letter-spacing: 2px; }
-        .small { font-size: 9px; } .divider { border-top: 1px dashed #000; margin: 5px 0; } .double { border-top: 2px solid #000; margin: 5px 0; }
+        .small { font-size: 9px; font-weight: 700; } .divider { border-top: 1px dashed #000; margin: 5px 0; } .double { border-top: 2px solid #000; margin: 5px 0; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10px; }
         th { border-bottom: 1px solid #000; padding: 2.5px 0; text-align: right; } td { padding: 2.5px 0; vertical-align: top; overflow-wrap: anywhere; }
         .quantity { text-align: center; } .amount { text-align: left; direction: ltr; } .totals { display: flex; justify-content: space-between; gap: 2mm; margin-bottom: 2px; }
@@ -46,8 +48,9 @@ export class ThermalPrinterService {
         @media print { html, body { height: auto !important; overflow: visible !important; } }
       </style></head><body><main id="receipt"><div id="content">
         <header class="center">${showLogo ? '<div class="logo">GHAZAL</div>' : ''}
-          <div class="bold" style="font-size:12px;margin-top:2px">${escapeHtml(settings.receiptHeader || 'محل غزل للمكياج والعناية')}</div>
-          <div class="small">${escapeHtml(settings.shopAddress || 'عين الباشا - شارع القدس')}</div>
+          <div class="bold" style="font-size:12px;margin-top:2px">${escapeHtml(settings.receiptHeader ?? 'غزل للمكياج')}</div>
+          <div class="small">${escapeHtml(settings.shopSubtitle ?? 'عين الباشا - شارع القدس')}</div>
+          ${settings.shopAddress ? `<div class="small">${escapeHtml(settings.shopAddress)}</div>` : ''}
           <div class="small" dir="ltr">هاتف: ${escapeHtml(settings.shopPhone || '+962776299243')}</div><div class="divider"></div>
           <div class="bold">فاتورة مبيعات نقدية</div><div class="small">رقم: ${escapeHtml(payload.invoiceNumber || payload.reference)}</div>
           <div class="small">المرجع: ${escapeHtml(payload.reference)}</div><div class="small">التاريخ: ${escapeHtml(payload.date)}</div><div class="small">الكاشير: ${escapeHtml(payload.cashierName)}</div>
@@ -58,7 +61,7 @@ export class ThermalPrinterService {
         <div class="double"></div><div class="totals grand"><span>الإجمالي المستحق:</span><span class="money">${(payload.grossTotalFils / 1000).toFixed(3)} د.أ</span></div>
         <div class="divider"></div><div class="totals small"><span>طريقة الدفع:</span><span>${payload.paymentMethod === 'CARD' ? 'بطاقة (فيزا)' : payload.paymentMethod === 'CREDIT' ? 'بيع آجل (ذمم)' : 'نقدي (كاش)'}</span></div>
         ${payload.amountTenderedFils ? `<div class="totals small"><span>المبلغ المستلم:</span><span class="money">${(payload.amountTenderedFils / 1000).toFixed(3)} د.أ</span></div><div class="totals bold"><span>الباقي للعميل:</span><span class="money">${((payload.changeDueFils || 0) / 1000).toFixed(3)} د.أ</span></div>` : ''}
-        <div class="divider"></div><footer class="center small">${footerLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}
+        <div class="divider"></div><footer class="center small">${thankYouMessage ? `<div>${escapeHtml(thankYouMessage)}</div>` : ''}${footerLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}
         ${settings.showBarcodeOnReceipt !== false ? `<div style="margin-top:6px;font-family:monospace">*${escapeHtml(payload.reference)}*</div>` : ''}</footer>
       </div></main></body></html>`;
 

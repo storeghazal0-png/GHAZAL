@@ -272,10 +272,9 @@ function formatDateTime(iso: string, lang: 'ar' | 'en' | 'bilingual'): string {
 
 export function computeReceiptDiagnostics(settings: PrintingSettingsRecord): ReceiptRenderDiagnostics {
   const horizontalMarginSumMm = Number((settings.marginLeftMm + settings.marginRightMm).toFixed(2));
+  const occupiedWidthMm = settings.receiptContentWidthMm + horizontalMarginSumMm + settings.outerMarginMm * 2;
   const exceedsPaperWidth =
-    settings.receiptContentWidthMm > settings.receiptWidthMm ||
-    settings.receiptContentWidthMm + horizontalMarginSumMm > settings.receiptWidthMm ||
-    settings.receiptContentWidthMm + Math.abs(settings.receiptOffsetXmm) > settings.receiptWidthMm;
+    occupiedWidthMm + (settings.contentAlignment === 'center' ? Math.abs(settings.receiptOffsetXmm) * 2 : Math.abs(settings.receiptOffsetXmm)) > settings.receiptWidthMm;
 
   const overflowWarningAr = exceedsPaperWidth
     ? `تنبيه عرض الورق: عرض المحتوى الفعلي (${settings.receiptContentWidthMm}mm) مع الإزاحة (${settings.receiptOffsetXmm}mm) يتجاوز عرض الورق (${settings.receiptWidthMm}mm) وقد يسبب قصاً جانبياً.`
@@ -423,7 +422,7 @@ export function renderReceiptHtmlDocument(
                   const displayName = isEn && item.nameEn ? item.nameEn : item.name;
                   return `<td style="width:${pct}%;${elStyle('productName')}text-align:${col.align};vertical-align:top;padding:4px 2px;${wrapRule}">
                     <div>${escapeHtml(displayName)}</div>
-                    ${item.variantLabel ? `<div style="font-size:${Math.max(10, Math.round(settings.elementStyles.productName.fontSize * 0.75 * settings.receiptScale))}px;font-weight:500;">${escapeHtml(item.variantLabel)}</div>` : ''}
+                    ${item.variantLabel ? `<div style="font-size:${Math.max(10, Math.round(settings.elementStyles.productName.fontSize * 0.75 * settings.receiptScale))}px;font-weight:700;">${escapeHtml(item.variantLabel)}</div>` : ''}
                   </td>`;
                 }
                 if (col.key === 'qty') {
@@ -503,10 +502,21 @@ export function renderReceiptHtmlDocument(
         </div>`;
       }
 
-      case 'footer':
-        return settings.receiptFooter
-          ? `<div data-el="footer" style="${elStyle('footer')}margin-top:${sectionGap};white-space:pre-line;">${escapeHtml(settings.receiptFooter)}</div>`
+      case 'footer': {
+        // Older saved footers may contain the same line as the editable thank-you block.
+        const footer = settings.receiptFooter
+          .split(/\r?\n/)
+          .filter((line) => !(
+            settings.visibleElements.thankYou &&
+            settings.thankYouMessage.trim() &&
+            line.trim() === settings.thankYouMessage.trim()
+          ))
+          .join('\n')
+          .trim();
+        return footer
+          ? `<div data-el="footer" style="${elStyle('footer')}margin-top:${sectionGap};white-space:pre-line;">${escapeHtml(footer)}</div>`
           : '';
+      }
 
       default:
         return '';
@@ -548,7 +558,7 @@ export function renderReceiptHtmlDocument(
     }
     .ghazal-thermal-sheet {
       width: ${settings.receiptWidthMm}mm;
-      padding: ${outerPad};
+      padding: calc(${settings.marginTopMm}mm + ${outerPad}) calc(${settings.marginRightMm}mm + ${outerPad}) calc(${settings.marginBottomMm}mm + ${outerPad}) calc(${settings.marginLeftMm}mm + ${outerPad});
       background: #FFFFFF;
       color: ${textColor};
       filter: ${densityFilterCss};
@@ -564,6 +574,7 @@ export function renderReceiptHtmlDocument(
       top: ${settings.receiptOffsetYmm}mm;
       font-family: ${fontStack};
       font-size: ${baseScaled}px;
+      font-weight: ${settings.elementStyles.base.fontWeight};
       line-height: ${settings.lineHeight};
       letter-spacing: ${letterSpacing};
       color: ${textColor};
@@ -574,7 +585,7 @@ export function renderReceiptHtmlDocument(
   const pageCss = `
     @page {
       size: ${pageSizeCss};
-      margin: ${settings.marginTopMm}mm ${settings.marginRightMm}mm ${settings.marginBottomMm}mm ${settings.marginLeftMm}mm;
+      margin: 0;
     }
     html, body {
       margin: 0;
@@ -584,6 +595,7 @@ export function renderReceiptHtmlDocument(
       color: ${textColor};
       font-family: ${fontStack};
       font-size: ${baseScaled}px;
+      font-weight: ${settings.elementStyles.base.fontWeight};
       line-height: ${settings.lineHeight};
       letter-spacing: ${letterSpacing};
       ${settings.autoShrinkToFit ? 'font-size-adjust: 0.5;' : ''}

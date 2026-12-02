@@ -49,7 +49,7 @@ export class EscPosPrinterService {
     const html = payload.renderedHtml
       ? payload.renderedHtml.replace(
           '</head>',
-          `<style>html,body{width:${width}px!important;zoom:${zoomFactor}!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#fff!important}</style></head>`
+          `<style>html{zoom:${zoomFactor}!important}html,body{width:${paperMm}mm!important;margin:0!important;padding:0!important;overflow:visible!important;background:#fff!important}</style></head>`
         )
       : this.buildHtml(payload, width);
     const win = new BrowserWindow({ show: false, width, height: 600, useContentSize: true, webPreferences: { nodeIntegration: false, contextIsolation: true } });

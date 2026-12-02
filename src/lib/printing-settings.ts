@@ -359,14 +359,14 @@ export const DEFAULT_PRINTING_SETTINGS: PrintingSettingsRecord = {
   wrapLongProductNames: true,
   autoShrinkToFit: false,
   elementStyles: {
-    base: { fontSize: 30, fontWeight: 600, align: 'right' },
+    base: { fontSize: 30, fontWeight: 700, align: 'right' },
     storeName: { fontSize: 34, fontWeight: 800, align: 'center' },
-    address: { fontSize: 24, fontWeight: 600, align: 'center' },
+    address: { fontSize: 24, fontWeight: 700, align: 'center' },
     phone: { fontSize: 24, fontWeight: 700, align: 'center' },
     invoiceNumber: { fontSize: 30, fontWeight: 800, align: 'right' },
-    reference: { fontSize: 22, fontWeight: 600, align: 'right' },
-    dateTime: { fontSize: 24, fontWeight: 600, align: 'right' },
-    cashierName: { fontSize: 24, fontWeight: 600, align: 'right' },
+    reference: { fontSize: 22, fontWeight: 700, align: 'right' },
+    dateTime: { fontSize: 24, fontWeight: 700, align: 'right' },
+    cashierName: { fontSize: 24, fontWeight: 700, align: 'right' },
     productName: { fontSize: 28, fontWeight: 700, align: 'right' },
     quantity: { fontSize: 28, fontWeight: 700, align: 'center' },
     unitPrice: { fontSize: 28, fontWeight: 700, align: 'left' },
@@ -377,7 +377,7 @@ export const DEFAULT_PRINTING_SETTINGS: PrintingSettingsRecord = {
     thankYou: { fontSize: 28, fontWeight: 700, align: 'center' },
     barcodeText: { fontSize: 24, fontWeight: 700, align: 'center' },
     notes: { fontSize: 24, fontWeight: 700, align: 'right' },
-    footer: { fontSize: 22, fontWeight: 600, align: 'center' },
+    footer: { fontSize: 22, fontWeight: 700, align: 'center' },
   },
 
   showShopLogo: true,
@@ -400,9 +400,9 @@ export const DEFAULT_PRINTING_SETTINGS: PrintingSettingsRecord = {
   barcodeQuietZoneModules: 12,
   showBarcodeText: true,
 
-  receiptHeader: 'غزل لمستحضرات التجميل',
-  shopSubtitle: 'GHAZAL COSMETICS & CARE',
-  shopAddress: 'الأردن - عمان | ساعات الدوام: 11:30 صباحاً – 12:30 بعد منتصف الليل',
+  receiptHeader: 'غزل للمكياج',
+  shopSubtitle: 'عين الباشا - شارع القدس',
+  shopAddress: '',
   shopPhone: '+962776299243',
   thankYouMessage: 'شكراً لتسوقكم من محل غزل ❤️',
   receiptFooter: 'البضاعة المباعة تستبدل خلال 3 أيام من تاريخ الفاتورة بحالتها الأصلية ومع إبراز أصل الفاتورة.',
@@ -475,7 +475,7 @@ export function normalizePrintingSettings(
         mergedElementStyles[key] = {
           fontSize: clampNum(incoming.fontSize, 10, 60, key === 'base' ? baseFontSize : def.fontSize),
           fontWeight: ([400, 500, 600, 700, 800, 900].includes(Number(incoming.fontWeight))
-            ? Number(incoming.fontWeight)
+            ? (Number(incoming.fontWeight) === 600 ? 700 : Number(incoming.fontWeight))
             : def.fontWeight) as FontWeightValue,
           align: (incoming.align === 'left' || incoming.align === 'center' || incoming.align === 'right'
             ? incoming.align
@@ -504,6 +504,36 @@ export function normalizePrintingSettings(
   };
   if (typeof src.showShopLogo === 'boolean') mergedVisibleElements.logo = src.showShopLogo;
   if (typeof src.showBarcodeOnReceipt === 'boolean') mergedVisibleElements.barcode = src.showBarcodeOnReceipt;
+
+  const thankYouMessage = typeof src.thankYouMessage === 'string' ? src.thankYouMessage : defaults.thankYouMessage;
+  let receiptFooter = typeof src.receiptFooter === 'string' ? src.receiptFooter : defaults.receiptFooter;
+  if (mergedVisibleElements.thankYou && thankYouMessage.trim()) {
+    const lines = receiptFooter.split(/\r?\n/);
+    if (lines.some((line) => line.trim() === thankYouMessage.trim())) {
+      receiptFooter = lines.filter((line) => line.trim() !== thankYouMessage.trim()).join('\n').trim();
+    }
+  }
+
+  const legacyHeader = typeof src.receiptHeader === 'string' ? src.receiptHeader.trim() : '';
+  const receiptHeader = [
+    'غزل لمستحضرات التجميل',
+    'غزل لمستحضرات التجميل والعناية الشخصية',
+    'محل غزل للمكياج والعناية',
+    'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
+  ].includes(legacyHeader) ? defaults.receiptHeader : (src.receiptHeader ?? defaults.receiptHeader);
+  const legacySubtitle = typeof src.shopSubtitle === 'string' ? src.shopSubtitle.trim() : '';
+  const shopSubtitle = [
+    'GHAZAL COSMETICS & CARE',
+    'غزل لمستحضرات التجميل والعناية الشخصية',
+    'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
+  ].includes(legacySubtitle) ? defaults.shopSubtitle : (src.shopSubtitle ?? defaults.shopSubtitle);
+  const legacyAddress = typeof src.shopAddress === 'string' ? src.shopAddress.trim() : '';
+  const shopAddress = [
+    'الأردن - عمان | ساعات الدوام: 11:30 صباحاً – 12:30 بعد منتصف الليل',
+    defaults.shopSubtitle,
+    'غزل لمستحضرات التجميل والعناية الشخصية',
+    'محل غزل للمكياج والعناية — عين الباشا (شارع القدس)',
+  ].includes(legacyAddress) ? defaults.shopAddress : (src.shopAddress ?? defaults.shopAddress);
 
   const incomingCols = Array.isArray(src.columns) && src.columns.length > 0 ? src.columns : defaults.columns;
   const colKeys = ['name', 'qty', 'price', 'total'] as const;
@@ -614,12 +644,12 @@ export function normalizePrintingSettings(
     barcodeQuietZoneModules: clampNum(src.barcodeQuietZoneModules, 10, 24, defaults.barcodeQuietZoneModules),
     showBarcodeText: typeof src.showBarcodeText === 'boolean' ? src.showBarcodeText : true,
 
-    receiptHeader: typeof src.receiptHeader === 'string' ? src.receiptHeader : defaults.receiptHeader,
-    shopSubtitle: typeof src.shopSubtitle === 'string' ? src.shopSubtitle : defaults.shopSubtitle,
-    shopAddress: typeof src.shopAddress === 'string' ? src.shopAddress : defaults.shopAddress,
+    receiptHeader,
+    shopSubtitle,
+    shopAddress,
     shopPhone: typeof src.shopPhone === 'string' ? src.shopPhone : defaults.shopPhone,
-    thankYouMessage: typeof src.thankYouMessage === 'string' ? src.thankYouMessage : defaults.thankYouMessage,
-    receiptFooter: typeof src.receiptFooter === 'string' ? src.receiptFooter : defaults.receiptFooter,
+    thankYouMessage,
+    receiptFooter,
 
     visibleElements: mergedVisibleElements,
     elementOrder,
