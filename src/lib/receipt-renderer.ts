@@ -1,6 +1,7 @@
 import { generateCode128BarsSvgMarkup } from '@/lib/barcode';
 import {
   DEFAULT_ELEMENT_ORDER,
+  DEFAULT_PRINTING_SETTINGS,
   GOOGLE_FONTS_STYLESHEET_URL,
   normalizePrintingSettings,
   PrintingSettingsRecord,
@@ -273,8 +274,9 @@ function formatDateTime(iso: string, lang: 'ar' | 'en' | 'bilingual'): string {
 export function computeReceiptDiagnostics(settings: PrintingSettingsRecord): ReceiptRenderDiagnostics {
   const horizontalMarginSumMm = Number((settings.marginLeftMm + settings.marginRightMm).toFixed(2));
   const occupiedWidthMm = settings.receiptContentWidthMm + horizontalMarginSumMm + settings.outerMarginMm * 2;
+  const calibratedOffsetDeltaMm = settings.receiptOffsetXmm - DEFAULT_PRINTING_SETTINGS.receiptOffsetXmm;
   const exceedsPaperWidth =
-    occupiedWidthMm + (settings.contentAlignment === 'center' ? Math.abs(settings.receiptOffsetXmm) * 2 : Math.abs(settings.receiptOffsetXmm)) > settings.receiptWidthMm;
+    occupiedWidthMm + (settings.contentAlignment === 'center' ? Math.abs(calibratedOffsetDeltaMm) * 2 : Math.abs(calibratedOffsetDeltaMm)) > settings.receiptWidthMm;
 
   const overflowWarningAr = exceedsPaperWidth
     ? `تنبيه عرض الورق: عرض المحتوى الفعلي (${settings.receiptContentWidthMm}mm) مع الإزاحة (${settings.receiptOffsetXmm}mm) يتجاوز عرض الورق (${settings.receiptWidthMm}mm) وقد يسبب قصاً جانبياً.`

@@ -339,7 +339,7 @@ export const DEFAULT_PRINTING_SETTINGS: PrintingSettingsRecord = {
   paddingRightPx: 4,
   paddingLeftPx: 4,
   outerMarginMm: 0,
-  receiptOffsetXmm: 0,
+  receiptOffsetXmm: 4,
   receiptOffsetYmm: 0,
   receiptScale: 1,
   orientation: 'portrait',

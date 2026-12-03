@@ -1,52 +1,74 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
-import { logout, refreshAdminSession } from '@/actions/auth';
+import { usePathname } from 'next/navigation';
+import { expireAdminSession, refreshAdminSession } from '@/actions/auth';
 
 const ADMIN_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
 const MAX_TOUCH_INTERVAL_MS = 30 * 1000;
 
 export function AdminAutoRefresher() {
-  const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
-    if (pathname === '/admin/login' || pathname === '/admin/forgot-password') return;
+    if (pathname.startsWith('/admin/login') || pathname.startsWith('/admin/forgot-password')) return;
 
     let expiresAt = Date.now() + ADMIN_IDLE_TIMEOUT_MS;
     let lastTouchAt = Date.now();
     let touchTimer: ReturnType<typeof setTimeout> | null = null;
     let touching = false;
     let stopped = false;
+    let pendingLogoutRedirect = false;
+
+    const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
+
+    const redirectToAdminLogin = (targetUrl = '/admin/login') => {
+      if (typeof window === 'undefined') return;
+      // Full browser navigation avoids Next.js _rsc payload fetches when auth expires.
+      window.location.replace(targetUrl);
+    };
+
+    const runIdleLogout = async () => {
+      if (!isOnline()) {
+        pendingLogoutRedirect = true;
+        return;
+      }
+      pendingLogoutRedirect = false;
+      try {
+        const res = await expireAdminSession();
+        redirectToAdminLogin(res?.redirectUrl || '/admin/login');
+      } catch {
+        if (!isOnline()) {
+          pendingLogoutRedirect = true;
+          return;
+        }
+        redirectToAdminLogin('/admin/login');
+      }
+    };
 
     const expireIfIdle = () => {
       if (stopped) return true;
       if (Date.now() < expiresAt) return false;
       stopped = true;
-      void logout().catch(() => {
-        router.replace('/admin/login');
-        router.refresh();
-      });
+      void runIdleLogout();
       return true;
     };
 
     const touch = async () => {
       touchTimer = null;
-      if (stopped || touching || expireIfIdle()) return;
+      if (stopped || touching || expireIfIdle() || !isOnline()) return;
       touching = true;
       try {
         const nextExpiry = await refreshAdminSession();
         if (!nextExpiry) {
           stopped = true;
-          router.replace('/admin/login');
-          router.refresh();
+          redirectToAdminLogin('/admin/login');
           return;
         }
         expiresAt = new Date(nextExpiry).getTime();
         lastTouchAt = Date.now();
       } catch {
-        // The next authenticated request will check the server-side expiry.
+        // Ignore transient offline/network errors; authenticated requests check server expiry.
       } finally {
         touching = false;
       }
@@ -63,12 +85,20 @@ export function AdminAutoRefresher() {
       if (document.visibilityState === 'visible') expireIfIdle();
     };
 
+    const onOnline = () => {
+      if (pendingLogoutRedirect || Date.now() >= expiresAt) {
+        stopped = true;
+        void runIdleLogout();
+      }
+    };
+
     document.addEventListener('click', onActivity);
     document.addEventListener('keydown', onActivity);
     document.addEventListener('input', onActivity);
     document.addEventListener('wheel', onActivity, true);
     document.addEventListener('touchstart', onActivity, true);
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
     const expiryTimer = setInterval(expireIfIdle, 1000);
 
     return () => {
@@ -81,8 +111,9 @@ export function AdminAutoRefresher() {
       document.removeEventListener('wheel', onActivity, true);
       document.removeEventListener('touchstart', onActivity, true);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
     };
-  }, [pathname, router]);
+  }, [pathname]);
 
   return null;
 }

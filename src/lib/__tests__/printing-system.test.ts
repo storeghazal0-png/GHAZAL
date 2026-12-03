@@ -20,6 +20,7 @@ describe('Thermal Printing Schema & Defaults', () => {
     expect(DEFAULT_PRINTING_SETTINGS.printerOs).toBe('Windows 10 x64');
     expect(DEFAULT_PRINTING_SETTINGS.receiptWidthMm).toBe(80);
     expect(DEFAULT_PRINTING_SETTINGS.receiptContentWidthMm).toBe(72.1);
+    expect(DEFAULT_PRINTING_SETTINGS.receiptOffsetXmm).toBe(4);
 
     expect(DEFAULT_PRINTING_SETTINGS.fontFamily).toBe('Arial');
     expect(DEFAULT_PRINTING_SETTINGS.receiptFontSize).toBe(30);
@@ -164,12 +165,19 @@ describe('Unified Receipt Renderer (1:1 Preview & Print)', () => {
     expect(out.diagnostics.overflowWarningAr).toBeTruthy();
     expect(out.diagnostics.exeCompatibilityWarningAr).toBeTruthy();
 
+    const centeredDefault = renderReceiptHtmlDocument(
+      DEFAULT_PRINTING_SETTINGS,
+      RECEIPT_TEST_SCENARIOS[0].data
+    );
+    expect(centeredDefault.diagnostics.exceedsPaperWidth).toBe(false);
+    expect(centeredDefault.scopedCss).toContain('left: 4mm;');
+
     const shifted = renderReceiptHtmlDocument(
-      normalizePrintingSettings({ receiptOffsetXmm: 3 }),
+      normalizePrintingSettings({ receiptOffsetXmm: 7 }),
       RECEIPT_TEST_SCENARIOS[0].data
     );
     expect(shifted.diagnostics.exceedsPaperWidth).toBe(true);
-    expect(shifted.scopedCss).toContain('left: 3mm;');
+    expect(shifted.scopedCss).toContain('left: 7mm;');
 
     const barcodeIdx = out.bodyHtml.indexOf('data-el="barcode"');
     const storeIdx = out.bodyHtml.indexOf('data-el="storeName"');

@@ -450,7 +450,7 @@ export async function refreshAdminSession() {
   return session.expiresAt.toISOString();
 }
 
-export async function logout() {
+async function revokeCurrentSessionCookie(): Promise<string> {
   const session = await getCurrentSession();
   let redirectUrl = '/admin/login';
 
@@ -463,11 +463,11 @@ export async function logout() {
     const token = cookieStore.get('ghazal_session')?.value || cookieStore.get('dahab_session')?.value;
     if (token) {
       await invalidateSession(token);
-      
+
       try {
         const headersList = await headers();
         const ipAddress = headersList.get('x-forwarded-for') || 'unknown';
-        
+
         let validEmployeeId: string | null = null;
         if (session.employeeId) {
           const empExists = await prisma.employee.findUnique({
@@ -493,6 +493,16 @@ export async function logout() {
     }
   }
   await deleteSessionCookie();
+  return redirectUrl;
+}
+
+export async function expireAdminSession(): Promise<{ redirectUrl: string }> {
+  const redirectUrl = await revokeCurrentSessionCookie();
+  return { redirectUrl };
+}
+
+export async function logout() {
+  const redirectUrl = await revokeCurrentSessionCookie();
   redirect(redirectUrl);
 }
 

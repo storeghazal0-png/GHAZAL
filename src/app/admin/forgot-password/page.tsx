@@ -113,7 +113,7 @@ export default function AdminForgotPasswordPage() {
       if (res.success) {
         setStep(3);
         setTimeout(() => {
-          router.push('/admin/login');
+          window.location.assign('/admin/login');
         }, 3000);
       } else {
         setErrorMessage(res.error || 'فشل تعيين كلمة المرور');
@@ -351,6 +351,7 @@ export default function AdminForgotPasswordPage() {
               <div className="pt-2">
                 <Link
                   href="/admin/login"
+                  prefetch={false}
                   className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs transition"
                 >
                   <span>الانتقال لتسجيل الدخول فوراً</span>
@@ -364,6 +365,7 @@ export default function AdminForgotPasswordPage() {
           <div className="pt-4 border-t border-zinc-800/80 text-center">
             <Link
               href="/admin/login"
+              prefetch={false}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-400 hover:text-[#ff66b2] transition"
             >
               <ArrowRight className="w-3.5 h-3.5" />

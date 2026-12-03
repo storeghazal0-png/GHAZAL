@@ -1631,18 +1631,21 @@ export default function PrintingStudioClient({
                     max={15}
                     step={0.5}
                     value={settings.receiptOffsetXmm}
-                    onChange={(e) => setSettings((p) => ({ ...p, receiptOffsetXmm: Number(e.target.value) }))}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setSettings((p) => ({ ...p, receiptOffsetXmm: Number.isFinite(next) ? next : DEFAULT_PRINTING_SETTINGS.receiptOffsetXmm }));
+                    }}
                     className="w-28 border border-zinc-300 rounded-xl px-3 py-2 text-xs font-mono"
                   />
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSettings((p) => ({ ...p, contentAlignment: 'center', receiptOffsetXmm: 0, marginLeftMm: 2, marginRightMm: 2 }))}
+                  onClick={() => setSettings((p) => ({ ...p, contentAlignment: 'center', receiptOffsetXmm: 4, marginLeftMm: 2, marginRightMm: 2 }))}
                   className="rounded-xl bg-zinc-900 text-white px-4 py-2 text-xs font-bold cursor-pointer"
                 >
-                  توسيط الفاتورة
+                  توسيط الفاتورة (4 مم)
                 </button>
-                <span className="text-xs text-zinc-600">القيمة السالبة لليسار والموجبة لليمين.</span>
+                <span className="text-xs text-zinc-600">التوسيط الافتراضي هو 4 مم (نقطة الصفر للطابعة). القيمة الأصغر لليسار والأكبر لليمين.</span>
               </div>
             </section>
           )}
@@ -1742,7 +1745,7 @@ export default function PrintingStudioClient({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div><label className="block font-bold mb-1">عرض الورق (mm)</label><input type="number" step="0.1" value={settings.receiptWidthMm} onChange={(e) => setSettings((p) => ({ ...p, receiptWidthMm: Number(e.target.value) || 80 }))} className="w-full border rounded-xl px-2 py-1.5 bg-white font-mono" /></div>
                       <div><label className="block font-bold mb-1">عرض الطباعة (mm)</label><input type="number" step="0.1" value={settings.receiptContentWidthMm} onChange={(e) => setSettings((p) => ({ ...p, receiptContentWidthMm: Number(e.target.value) || 72.1 }))} className="w-full border rounded-xl px-2 py-1.5 bg-white font-mono" /></div>
-                      <div><label className="block font-bold mb-1">إزاحة X (mm)</label><input type="number" step="0.5" value={settings.receiptOffsetXmm} onChange={(e) => setSettings((p) => ({ ...p, receiptOffsetXmm: Number(e.target.value) }))} className="w-full border rounded-xl px-2 py-1.5 bg-white font-mono" /></div>
+                      <div><label className="block font-bold mb-1">إزاحة X (mm)</label><input type="number" step="0.5" value={settings.receiptOffsetXmm} onChange={(e) => { const next = Number(e.target.value); setSettings((p) => ({ ...p, receiptOffsetXmm: Number.isFinite(next) ? next : DEFAULT_PRINTING_SETTINGS.receiptOffsetXmm })); }} className="w-full border rounded-xl px-2 py-1.5 bg-white font-mono" /></div>
                       <div><label className="block font-bold mb-1">إزاحة Y (mm)</label><input type="number" step="0.5" value={settings.receiptOffsetYmm} onChange={(e) => setSettings((p) => ({ ...p, receiptOffsetYmm: Number(e.target.value) }))} className="w-full border rounded-xl px-2 py-1.5 bg-white font-mono" /></div>
                       <div><label className="block font-bold mb-1">تكبير الفاتورة</label><input type="number" step="0.05" min={0.5} max={1.5} value={settings.receiptScale} onChange={(e) => setSettings((p) => ({ ...p, receiptScale: Number(e.target.value) || 1 }))} className="w-full border rounded-xl px-2 py-1.5 bg-white font-mono" /></div>
                       <div><label className="block font-bold mb-1">المسافة عن الحواف (px)</label><input type="number" value={settings.paddingRightPx} onChange={(e) => { const v = Number(e.target.value) || 0; setSettings((p) => ({ ...p, paddingRightPx: v, paddingLeftPx: v })); }} className="w-full border rounded-xl px-2 py-1.5 bg-white font-mono" /></div>

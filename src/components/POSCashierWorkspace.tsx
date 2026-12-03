@@ -6313,7 +6313,7 @@ export function POSCashierWorkspace({
           }
           #thermal-receipt-printable {
             position: relative !important;
-            left: ${printingSettings.receiptOffsetXmm || 0}mm !important;
+            left: ${printingSettings.receiptOffsetXmm ?? 4}mm !important;
             top: ${printingSettings.receiptOffsetYmm || 0}mm !important;
             direction: rtl !important;
             width: ${printingSettings.receiptContentWidthMm || (printingSettings.receiptPaperWidth === '58mm' ? 52 : 72.1)}mm !important;
