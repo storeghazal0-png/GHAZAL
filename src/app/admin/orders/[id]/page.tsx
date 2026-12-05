@@ -25,8 +25,10 @@ export default async function AdminOrderDetailPage({
 
   try {
     const [dbOrder, dbProducts] = await Promise.all([
-      prisma.order.findUnique({
-        where: { id },
+      prisma.order.findFirst({
+        where: {
+          OR: [{ id }, { reference: id }]
+        },
         include: {
           items: {
             include: {

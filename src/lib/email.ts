@@ -10,6 +10,7 @@ export interface OrderItemEmailData {
 }
 
 export interface NewOrderEmailPayload {
+  orderId?: string;
   reference: string;
   customerName: string;
   customerPhone: string;
@@ -26,9 +27,66 @@ export interface NewOrderEmailPayload {
 
 const DEFAULT_FROM = 'onboarding@resend.dev';
 const DEFAULT_TO = 'storeghazal0@gmail.com';
+const PRODUCTION_APP_URL = 'https://www.ghazal-mackup.com';
 
 function cleanEnv(value: string | undefined): string {
   return (value || '').trim().replace(/^['"]|['"]$/g, '').trim();
+}
+
+function isLocalhostHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return (
+    lower === 'localhost' ||
+    lower === '127.0.0.1' ||
+    lower === '::1' ||
+    lower === '[::1]' ||
+    lower === '0.0.0.0' ||
+    lower.endsWith('.local')
+  );
+}
+
+/**
+ * Resolves the public store URL for admin/email links while rejecting local dev hosts.
+ */
+export function resolvePublicAppUrl(env: Record<string, string | undefined> = process.env): string {
+  const candidates = [
+    cleanEnv(env.PUBLIC_APP_URL),
+    cleanEnv(env.APP_URL),
+    cleanEnv(env.NEXT_PUBLIC_APP_URL),
+    cleanEnv(env.URL),
+  ];
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const parsed = new URL(candidate);
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && !isLocalhostHostname(parsed.hostname)) {
+        return candidate.replace(/\/+$/, '');
+      }
+    } catch {
+      // Ignore malformed URL candidates and continue to the next fallback
+    }
+  }
+
+  return PRODUCTION_APP_URL;
+}
+
+/**
+ * Builds the direct admin order management URL for a newly placed or confirmed order.
+ */
+export function buildAdminOrderUrl(appUrl: string, orderId?: string, reference?: string): string {
+  const base = appUrl.replace(/\/+$/, '');
+  const cleanOrderId = cleanEnv(orderId);
+  if (cleanOrderId) {
+    return `${base}/admin/orders/${encodeURIComponent(cleanOrderId)}`;
+  }
+
+  const cleanReference = cleanEnv(reference);
+  if (cleanReference) {
+    return `${base}/admin/orders?search=${encodeURIComponent(cleanReference)}`;
+  }
+
+  return `${base}/admin/orders`;
 }
 
 function getEmailConfig(preferBackupEnv = false) {
@@ -42,7 +100,7 @@ function getEmailConfig(preferBackupEnv = false) {
 
   const from = rawFrom || DEFAULT_FROM;
   const to = rawTo || DEFAULT_TO;
-  const appUrl = cleanEnv(process.env.NEXT_PUBLIC_APP_URL) || 'https://www.ghazal-mackup.com';
+  const appUrl = resolvePublicAppUrl();
   return { apiKey, from, to, appUrl };
 }
 
@@ -139,6 +197,7 @@ export async function sendNewOrderNotificationEmail(payload: NewOrderEmailPayloa
 
     // Email Subject
     const subject = `طلب جديد #${payload.reference}`;
+    const adminOrderUrl = buildAdminOrderUrl(appUrl, payload.orderId, payload.reference);
 
     // Plain Text Version
     const textContent = `
@@ -163,7 +222,7 @@ ${payload.rewardDiscountFils && payload.rewardDiscountFils > 0 ? `- خصم ال�
 - الإجمالي النهائي: ${formatJOD(payload.grandTotalFils)}
 
 رابط الطلب في لوحة التحكم:
-${appUrl}/admin/orders
+${adminOrderUrl}
     `.trim();
 
     // Responsive, Elegant Arabic RTL HTML Template
@@ -301,7 +360,7 @@ ${appUrl}/admin/orders
 
               <!-- Call to Action Button -->
               <div style="text-align: center; margin-bottom: 10px;">
-                <a href="${appUrl}/admin/orders" target="_blank" style="display: inline-block; background-color: #be123c; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: bold; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 12px rgba(190, 18, 60, 0.25);">
+                <a href="${adminOrderUrl}" target="_blank" style="display: inline-block; background-color: #be123c; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: bold; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 12px rgba(190, 18, 60, 0.25);">
                   🔍 فتح وإدارة الطلب في لوحة الإدارة
                 </a>
               </div>

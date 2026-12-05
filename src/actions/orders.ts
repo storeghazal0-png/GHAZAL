@@ -133,6 +133,7 @@ export async function confirmStorefrontOrder(orderId: string) {
     // Confirmation is the operational event that needs a store notification.
     // Await it so a Resend failure is logged, without rolling back a valid order.
     const email = await sendNewOrderNotificationEmail({
+      orderId: result.order.id,
       reference: result.invoiceNumber,
       customerName: result.order.customerName,
       customerPhone: result.order.customerPhone,
@@ -398,6 +399,7 @@ export async function updateOrderStatus(orderId: string, status: string, shippin
         if (becomingConfirmed) {
           try {
             const email = await sendNewOrderNotificationEmail({
+              orderId: order.id,
               reference: confirmedInvoiceNumber,
               customerName: order.customerName,
               customerPhone: order.customerPhone,

@@ -494,6 +494,7 @@ export async function processCheckout(prevState: any, formData: FormData) {
   // Send Email Notification to Store Admin via Resend (await in serverless so request isn't terminated early)
   try {
     const emailResult = await sendNewOrderNotificationEmail({
+      orderId: order?.id,
       reference,
       customerName,
       customerPhone,
