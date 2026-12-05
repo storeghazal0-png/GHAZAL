@@ -6,6 +6,8 @@ import { uploadMedia } from '@/actions/upload';
 import { revalidatePath } from 'next/cache';
 import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
 import { getSynchronizedCategories } from '@/actions/categories';
+import { invalidateLivePOSCatalog } from '@/actions/pos';
+import { invalidateCatalogCaches } from '@/lib/cache-invalidation';
 
 // In-memory fallback and quick lookup cache for product custom badges
 const inMemoryProductBadges: Record<string, string> = {};
@@ -247,13 +249,18 @@ export async function createProduct(formData: FormData) {
         id: `v-${productId}-${idx}`,
         size: v.size || '1 قطعة',
         shade: v.shade || '',
+        colorName: v.colorName || undefined,
         barcode: v.sku || sku,
         sku: v.sku || sku,
         price: Number(v.price),
         costPrice: v.costPrice ? Number(v.costPrice) : Math.round(Number(v.price) * 0.55),
+        isActive: v.isActive ?? true,
         stock: 50
       }))
     });
+
+    await invalidateLivePOSCatalog();
+    try { await invalidateCatalogCaches(); } catch {}
 
     revalidatePath('/admin/products');
     revalidatePath('/pos/cashier');
@@ -512,10 +519,12 @@ export async function updateProduct(productId: string, formData: FormData) {
           id: demo.variants[idx]?.id || `v-${productId}-${idx}`,
           size: v.size || '1 قطعة',
           shade: v.shade || '',
+          colorName: v.colorName || undefined,
           barcode: v.sku || sku,
           sku: v.sku || sku,
           price: Number(v.price),
           costPrice: v.costPrice ? Number(v.costPrice) : Math.round(Number(v.price) * 0.55),
+          isActive: v.isActive ?? true,
           stock: demo.variants[idx]?.stock ?? 50
         }));
         demo.priceFils = Number(variants[0].price);
@@ -533,6 +542,9 @@ export async function updateProduct(productId: string, formData: FormData) {
     if (demo?.slug) {
       await setProductCustomBadge(demo.slug, tag);
     }
+
+    await invalidateLivePOSCatalog();
+    try { await invalidateCatalogCaches(); } catch {}
 
     revalidatePath('/admin/products');
     revalidatePath(`/admin/products/${productId}`);
@@ -589,6 +601,9 @@ export async function deleteProduct(productId: string) {
       COSMETICS_CATALOG.splice(idx, 1);
     }
 
+    await invalidateLivePOSCatalog();
+    try { await invalidateCatalogCaches(); } catch {}
+
     revalidatePath('/admin/products');
     revalidatePath('/[locale]', 'layout');
     revalidatePath('/pos/cashier');
@@ -616,6 +631,9 @@ export async function toggleProductStoreVisibility(productId: string, isVisible:
     if (demo) {
       (demo as any).isVisible = isVisible;
     }
+
+    await invalidateLivePOSCatalog();
+    try { await invalidateCatalogCaches(); } catch {}
 
     revalidatePath('/admin/products');
     revalidatePath('/[locale]', 'layout');
@@ -648,6 +666,9 @@ export async function toggleProductPOSVisibility(productId: string, isPOSAvailab
       });
     }
 
+    await invalidateLivePOSCatalog();
+    try { await invalidateCatalogCaches(); } catch {}
+
     revalidatePath('/admin/products');
     revalidatePath('/pos/cashier');
     revalidatePath('/admin/settlements');
@@ -655,6 +676,69 @@ export async function toggleProductPOSVisibility(productId: string, isPOSAvailab
   } catch (error: any) {
     console.error('Error toggling POS visibility:', error);
     return { success: false, error: error.message };
+  }
+}
+
+/**
+ * تبديل حالة إظهار/إخفاء خيار محدد (رائحة / درجة / حجم) من قاعدة البيانات مباشرة
+ */
+export async function toggleProductVariantVisibilityAction(variantId: string, isActive: boolean) {
+  try {
+    await requirePermission('manage:products');
+    if (!variantId || !variantId.trim()) {
+      return { success: false, error: 'معرف الخيار غير صالح' };
+    }
+
+    const updated = await prisma.productVariant.update({
+      where: { id: variantId },
+      data: { isActive },
+      select: {
+        id: true,
+        productId: true,
+        isActive: true,
+        product: {
+          select: {
+            id: true,
+            slug: true,
+          },
+        },
+      },
+    });
+
+    for (const prod of COSMETICS_CATALOG) {
+      const matchedVariant = prod.variants.find(v => v.id === variantId);
+      if (matchedVariant) {
+        (matchedVariant as any).isActive = isActive;
+      }
+    }
+
+    await invalidateLivePOSCatalog();
+    try { await invalidateCatalogCaches(); } catch {}
+
+    revalidatePath('/admin/products');
+    revalidatePath(`/admin/products/${updated.productId}`);
+    revalidatePath('/pos/cashier');
+    revalidatePath('/admin/settlements');
+    revalidatePath('/[locale]', 'layout');
+    revalidatePath('/[locale]/shop', 'page');
+    revalidatePath('/[locale]/products/[slug]', 'page');
+    if (updated.product?.slug) {
+      revalidatePath(`/ar/products/${updated.product.slug}`);
+      revalidatePath(`/en/products/${updated.product.slug}`);
+    }
+
+    return {
+      success: true,
+      variantId: updated.id,
+      productId: updated.productId,
+      isActive: updated.isActive,
+    };
+  } catch (error: any) {
+    console.error('Error toggling product variant visibility:', error);
+    return {
+      success: false,
+      error: error?.message || 'فشل تحديث حالة الخيار في قاعدة البيانات',
+    };
   }
 }
 
@@ -697,6 +781,9 @@ export async function updateProductChannelAction(productId: string, channel: 'ON
         (v as any).isActive = isPOSAvailable;
       });
     }
+
+    await invalidateLivePOSCatalog();
+    try { await invalidateCatalogCaches(); } catch {}
 
     revalidatePath('/admin/products');
     revalidatePath('/pos/cashier');
@@ -792,6 +879,7 @@ export async function getAvailableProductsForOrderEditor() {
           take: 2
         },
         variants: {
+          where: { isActive: true },
           select: { id: true, size: true, price: true, barcode: true, sku: true, imageUrl: true },
           take: 5
         }

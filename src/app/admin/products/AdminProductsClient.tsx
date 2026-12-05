@@ -5,8 +5,31 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { filsToDisplay } from '@/lib/money';
 import { Search, Plus, Sparkles, Tag, Trash2, Edit3, Globe, ShoppingBag, Eye, EyeOff, Loader2, Layers, CheckCircle2, ScanLine, Camera, ArrowRight } from 'lucide-react';
-import { deleteProduct, toggleProductStoreVisibility, toggleProductPOSVisibility, updateProductChannelAction, findProductByBarcodeOrSkuAction } from '@/actions/products';
+import { deleteProduct, toggleProductStoreVisibility, toggleProductPOSVisibility, toggleProductVariantVisibilityAction, updateProductChannelAction, findProductByBarcodeOrSkuAction } from '@/actions/products';
 import { CameraBarcodeScannerModal } from '@/components/CameraBarcodeScannerModal';
+
+function getVariantOptionLabel(v: any, variantType?: string | null): string {
+  const normalizedSize = String(v.size || '').trim().toLowerCase();
+  const isPlaceholder =
+    !normalizedSize ||
+    normalizedSize === 'standard' ||
+    normalizedSize === 'standerd' ||
+    normalizedSize === 'default' ||
+    normalizedSize === 'عادي' ||
+    normalizedSize === 'قياسي' ||
+    normalizedSize === 'افتراضي';
+
+  if (variantType === 'SCENT') {
+    return v.colorName || v.shade || (!isPlaceholder ? v.size : 'رائحة');
+  }
+  if (variantType === 'SIZE') {
+    return (!isPlaceholder ? v.size : '') || v.colorName || v.shade || 'حجم';
+  }
+  if (v.shade && v.colorName && v.colorName !== v.shade) {
+    return `${v.shade} - ${v.colorName}`;
+  }
+  return v.shade || v.colorName || (!isPlaceholder ? v.size : 'منتج بسيط');
+}
 
 export function AdminProductsClient({ 
   products, 
@@ -123,11 +146,16 @@ export function AdminProductsClient({
       (p.nameEn && p.nameEn.toLowerCase().includes(lowerSearch)) ||
       (p.sku && p.sku.toLowerCase().includes(lowerSearch)) ||
       (p.barcode && p.barcode.toLowerCase().includes(lowerSearch)) ||
-      (p.variants && p.variants.some((v: any) => v.barcode?.toLowerCase().includes(lowerSearch) || v.sku?.toLowerCase().includes(lowerSearch))) ||
+      (p.variants && p.variants.some((v: any) =>
+        v.barcode?.toLowerCase().includes(lowerSearch) ||
+        v.sku?.toLowerCase().includes(lowerSearch) ||
+        v.colorName?.toLowerCase().includes(lowerSearch) ||
+        v.shade?.toLowerCase().includes(lowerSearch)
+      )) ||
       (p.brand?.name && p.brand.name.toLowerCase().includes(lowerSearch)) ||
       (p.brand?.nameAr && p.brand.nameAr.toLowerCase().includes(lowerSearch))
     );
-  }, [productList, search, activeChannelTab]);
+  }, [productList, search, activeChannelTab, selectedCategoryId]);
 
   // Slice filtered products to show visibleCount (30 at a time)
   const displayedProducts = useMemo(() => {
@@ -274,6 +302,63 @@ export function AdminProductsClient({
       alert(err.message || 'حدث خطأ');
     } finally {
       setBusyIds(prev => ({ ...prev, [`pos_${productId}`]: false }));
+    }
+  };
+
+  // Toggle Single Variant / Option Visibility (إخفاء أو إظهار خيار محدد مثل رائحة أو درجة)
+  const handleToggleVariantVisibility = async (
+    productId: string,
+    variantId: string,
+    currentIsActive: boolean
+  ) => {
+    const nextState = !currentIsActive;
+    setBusyIds(prev => ({ ...prev, [`var_${variantId}`]: true }));
+
+    setProductList(prev => prev.map(p => {
+      if (p.id !== productId) return p;
+      const updatedVariants = (p.variants || []).map((v: any) =>
+        v.id === variantId ? { ...v, isActive: nextState } : v
+      );
+      return {
+        ...p,
+        variants: updatedVariants,
+        isPOSAvailable: updatedVariants.some((v: any) => v.isActive !== false),
+      };
+    }));
+
+    try {
+      const res = await toggleProductVariantVisibilityAction(variantId, nextState);
+      if (!res.success) {
+        setProductList(prev => prev.map(p => {
+          if (p.id !== productId) return p;
+          const revertedVariants = (p.variants || []).map((v: any) =>
+            v.id === variantId ? { ...v, isActive: currentIsActive } : v
+          );
+          return {
+            ...p,
+            variants: revertedVariants,
+            isPOSAvailable: revertedVariants.some((v: any) => v.isActive !== false),
+          };
+        }));
+        alert(res.error || 'فشل تحديث حالة الخيار');
+      } else {
+        router.refresh();
+      }
+    } catch (err: any) {
+      setProductList(prev => prev.map(p => {
+        if (p.id !== productId) return p;
+        const revertedVariants = (p.variants || []).map((v: any) =>
+          v.id === variantId ? { ...v, isActive: currentIsActive } : v
+        );
+        return {
+          ...p,
+          variants: revertedVariants,
+          isPOSAvailable: revertedVariants.some((v: any) => v.isActive !== false),
+        };
+      }));
+      alert(err.message || 'حدث خطأ أثناء تحديث حالة الخيار');
+    } finally {
+      setBusyIds(prev => ({ ...prev, [`var_${variantId}`]: false }));
     }
   };
 
@@ -632,22 +717,67 @@ export function AdminProductsClient({
                     
                     {/* Shades / Variants */}
                     <td className="px-4 py-3 text-sm">
-                      <div className="flex flex-wrap gap-1 max-w-[180px]">
-                        {product.variants.map((v: any) => {
-                          const normalizedSize = String(v.size || '').trim().toLowerCase();
-                          const isPlaceholder = !normalizedSize || normalizedSize === 'standard' || normalizedSize === 'standerd' || normalizedSize === 'default' || normalizedSize === 'عادي';
-                          const label = v.shade || v.colorName || (!isPlaceholder ? v.size : 'منتج بسيط');
-                          return (
-                            <span key={v.id} className="inline-flex items-center gap-1 bg-zinc-100 px-2 py-0.5 rounded-lg text-xs font-medium text-zinc-700 border border-zinc-200">
-                              {v.colorHex && (
-                                <span className="w-2.5 h-2.5 rounded-full inline-block border border-black/10 shrink-0" style={{ backgroundColor: v.colorHex }}></span>
-                              )}
-                              <span>{label}</span>
-                            </span>
-                          );
-                        })}
-                        {product.variants.length === 0 && <span className="text-xs text-zinc-400">لا درجات</span>}
-                      </div>
+                      {(() => {
+                        const variantsList = product.variants || [];
+                        const hasMultipleOptions = variantsList.length > 1;
+                        return (
+                          <div className={`flex flex-wrap gap-1.5 ${hasMultipleOptions ? 'min-w-[210px] max-w-[270px]' : 'max-w-[180px]'}`}>
+                            {variantsList.map((v: any) => {
+                              const label = getVariantOptionLabel(v, product.variantType);
+                              const isVariantActive = v.isActive !== false;
+                              const isVarBusy = Boolean(busyIds[`var_${v.id}`]);
+
+                              return (
+                                <div
+                                  key={v.id}
+                                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium border transition ${
+                                    isVariantActive
+                                      ? 'bg-zinc-100 text-zinc-700 border-zinc-200'
+                                      : 'bg-rose-50/70 text-zinc-400 border-rose-200 border-dashed'
+                                  }`}
+                                >
+                                  {v.colorHex && (
+                                    <span
+                                      className={`w-2.5 h-2.5 rounded-full inline-block border border-black/10 shrink-0 ${!isVariantActive ? 'opacity-40' : ''}`}
+                                      style={{ backgroundColor: v.colorHex }}
+                                    />
+                                  )}
+                                  <span className={!isVariantActive ? 'line-through' : ''}>{label}</span>
+                                  {hasMultipleOptions && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleVariantVisibility(product.id, v.id, isVariantActive)}
+                                      disabled={isVarBusy}
+                                      title={isVariantActive ? `إخفاء خيار "${label}"` : `إظهار خيار "${label}"`}
+                                      aria-label={isVariantActive ? `إخفاء ${label}` : `إظهار ${label}`}
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer shrink-0 ${
+                                        isVariantActive
+                                          ? 'bg-white hover:bg-rose-50 text-zinc-600 hover:text-rose-600 border-zinc-200 hover:border-rose-200'
+                                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                                      }`}
+                                    >
+                                      {isVarBusy ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : isVariantActive ? (
+                                        <>
+                                          <EyeOff className="w-3 h-3" />
+                                          <span>إخفاء</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Eye className="w-3 h-3" />
+                                          <span>إظهار</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                            {variantsList.length === 0 && <span className="text-xs text-zinc-400">لا درجات</span>}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Cost Price (سعر التكلفة) */}

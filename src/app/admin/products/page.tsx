@@ -35,14 +35,18 @@ export default async function AdminProductsPage({
         sku: true,
         channel: true,
         isVisible: true,
+        variantType: true,
         reviewReasons: true,
         category: { select: { id: true, name: true } },
         brand: { select: { id: true, name: true, nameAr: true } },
         variants: {
+          orderBy: { createdAt: 'asc' },
           select: {
             id: true,
             size: true,
             shade: true,
+            colorName: true,
+            colorHex: true,
             price: true,
             costPrice: true,
             barcode: true,

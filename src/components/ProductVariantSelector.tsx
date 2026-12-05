@@ -16,10 +16,11 @@ interface Variant {
   scent?: string | null;
   price: number;
   stock?: number;
+  isActive?: boolean;
 }
 
 export function ProductVariantSelector({ 
-  variants = [], 
+  variants: rawVariants = [], 
   locale = 'ar',
   product,
   mainImage
@@ -30,6 +31,7 @@ export function ProductVariantSelector({
   mainImage?: string
 }) {
   const isAr = locale === 'ar';
+  const variants = rawVariants.filter(v => v.isActive !== false);
   // Default to first variant if available
   const [selectedVariant, setSelectedVariant] = useState<Variant | null>(() => variants[0] || null);
   const [quantity, setQuantity] = useState(1);

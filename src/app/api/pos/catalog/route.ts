@@ -8,7 +8,10 @@ export async function GET() {
       products = await prisma.product.findMany({
         where: { isVisible: true },
         include: {
-          variants: true,
+          variants: {
+            where: { isActive: true },
+            orderBy: { createdAt: 'asc' },
+          },
           category: true,
           brand: true,
         },

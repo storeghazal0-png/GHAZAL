@@ -17,6 +17,7 @@ interface Variant {
   scent?: string | null;
   price: number;
   stock?: number;
+  isActive?: boolean;
 }
 
 interface ProductShowcaseProps {
@@ -35,7 +36,7 @@ export function ProductShowcase({
   lowestPrice,
 }: ProductShowcaseProps) {
   const isAr = locale === 'ar';
-  const variants: Variant[] = product.variants || [];
+  const variants: Variant[] = (product.variants || []).filter((v: Variant) => v.isActive !== false);
 
   const [selectedVariant, setSelectedVariant] = useState<Variant | null>(() => variants[0] || null);
   const [activeImage, setActiveImage] = useState<string>(() => {

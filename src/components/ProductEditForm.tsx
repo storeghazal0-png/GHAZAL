@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { updateProduct } from '@/actions/products';
-import { Loader2, Plus, Trash2, Palette, Sparkles, Barcode, ScanLine, Upload, ImageIcon, Camera } from 'lucide-react';
+import { Loader2, Plus, Trash2, Palette, Sparkles, Barcode, ScanLine, Upload, ImageIcon, Camera, Eye, EyeOff } from 'lucide-react';
 import { BarcodeSvg } from '@/components/BarcodeSvg';
 import { CameraBarcodeScannerModal } from '@/components/CameraBarcodeScannerModal';
 import { jodToFils, sanitizePriceInput } from '@/lib/money';
@@ -715,7 +715,14 @@ export function ProductEditForm({
 
         <div className="space-y-3">
           {variants.map((v, i) => (
-            <div key={i} className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/50 space-y-3">
+            <div
+              key={i}
+              className={`p-4 rounded-xl border space-y-3 transition ${
+                v.isActive === false
+                  ? 'border-rose-200 border-dashed bg-rose-50/40 opacity-85'
+                  : 'border-zinc-200 bg-zinc-50/50'
+              }`}
+            >
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
                 {/* 1. If SHADE: Shade Number + Color Name + Color Swatch */}
                 {variantType === 'SHADE' && (
@@ -1068,16 +1075,37 @@ export function ProductEditForm({
 
               {/* Status & Actions */}
               <div className="flex items-center justify-between pt-2 border-t border-zinc-200/60 text-xs">
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1.5 cursor-pointer mr-3">
-                    <input
-                      type="checkbox"
-                      checked={v.isActive}
-                      onChange={e => updateVariant(i, 'isActive', e.target.checked)}
-                      className="rounded text-[#E6007E] focus:ring-[#E6007E]"
-                    />
-                    <span className="text-[11px] text-zinc-600">متاح للبيع</span>
-                  </label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => updateVariant(i, 'isActive', !v.isActive)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      v.isActive
+                        ? 'bg-white hover:bg-rose-50 text-zinc-700 hover:text-rose-700 border-zinc-300 hover:border-rose-300'
+                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300'
+                    }`}
+                  >
+                    {v.isActive ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span>إخفاء الخيار</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>إظهار الخيار</span>
+                      </>
+                    )}
+                  </button>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      v.isActive
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-rose-100 text-rose-700 border border-rose-200'
+                    }`}
+                  >
+                    {v.isActive ? 'ظاهر ومتاح للبيع' : 'مخفي من المتجر والكاشير'}
+                  </span>
                 </div>
 
                 {variantType !== 'NONE' && variants.length > 1 && (
