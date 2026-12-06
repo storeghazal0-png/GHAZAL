@@ -90,6 +90,8 @@ export function ProductShowcase({
 
       if (existingItem) {
         existingItem.quantity += quantity;
+        existingItem.price = selectedVariant.price;
+        existingItem.originalPrice = (selectedVariant as any).compareAt || undefined;
         if (selectedImg) existingItem.image = selectedImg;
         existingItem.variantLabel = variantLabel;
         existingItem.colorName = selectedVariant.colorName || selectedVariant.scent || existingItem.colorName;
@@ -110,6 +112,7 @@ export function ProductShowcase({
           scent: selectedVariant.scent || null,
           colorHex: selectedVariant.colorHex,
           price: selectedVariant.price,
+          originalPrice: (selectedVariant as any).compareAt || undefined,
           quantity: quantity,
           image: selectedImg
         });
@@ -160,7 +163,7 @@ export function ProductShowcase({
           <button
             type="button"
             onClick={() => setIsLightboxOpen(true)}
-            className="absolute top-2.5 end-2.5 w-7 h-7 rounded-lg bg-white/90 hover:bg-[#E6007E] text-zinc-600 hover:text-white border border-zinc-200 shadow-xs flex items-center justify-center transition-all z-10 cursor-pointer"
+            className={`absolute ${hasOffer && offerPercent > 0 ? 'top-11' : 'top-2.5'} end-2.5 w-7 h-7 rounded-lg bg-white/90 hover:bg-[#E6007E] text-zinc-600 hover:text-white border border-zinc-200 shadow-xs flex items-center justify-center transition-all z-10 cursor-pointer`}
             title={isAr ? 'عرض وتكبير الصورة بوضوح' : 'Zoom Image'}
           >
             <Maximize2 className="w-3.5 h-3.5" />

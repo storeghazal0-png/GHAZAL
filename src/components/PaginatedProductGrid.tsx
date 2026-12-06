@@ -16,7 +16,7 @@ export function PaginatedProductGrid({
   initialProducts: any[]; 
   totalCount: number; 
   locale: string;
-  filters: { categoryId: string, genderId: string, familyId: string, q: string }
+  filters: { categoryId: string, genderId: string, familyId: string, q: string, filter?: string }
 }) {
   const [products, setProducts] = useState(initialProducts);
   const [loading, setLoading] = useState(false);

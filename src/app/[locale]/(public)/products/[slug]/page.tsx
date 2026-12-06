@@ -6,7 +6,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getProductBySlug, COSMETICS_CATALOG, DemoProduct } from '@/lib/cosmetics-catalog';
-import { getActivePromotions, computeProductPromotionPricing } from '@/lib/promotions';
+import { applyPromotionToPrice, computeProductPromotionPricing } from '@/lib/promotions';
+import { loadActivePromotions } from '@/lib/promotions-server';
 import { getProductCustomBadges } from '@/actions/products';
 import { ProductShowcase } from '@/components/ProductShowcase';
 import { ProductBackButton } from '@/components/ProductBackButton';
@@ -144,31 +145,21 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     })),
   };
 
-  // Evaluate promotion pricing strictly from /admin/promotions
-  const activePromos = getActivePromotions('STOREFRONT');
+  // Evaluate promotion pricing strictly from DB active STOREFRONT promotions
+  const activePromos = await loadActivePromotions('STOREFRONT');
   const promoPricing = computeProductPromotionPricing(product, 'STOREFRONT', activePromos);
 
-  if (promoPricing.hasOffer) {
+  if (promoPricing.hasOffer && promoPricing.promotion) {
     product.originalPriceFils = promoPricing.originalPriceFils;
     product.priceFils = promoPricing.priceFils;
-    // Keep product.tag strictly as the individual promotional badge assigned from admin
     if (product.variants && product.variants.length > 0) {
       product.variants = product.variants.map((v: any) => {
         const vBase = v.price;
-        let vDiscounted = vBase;
-        if (promoPricing.promotion?.discountType === 'PERCENTAGE') {
-          const pct = promoPricing.discountPercent || 0;
-          vDiscounted = Math.max(500, Math.round(vBase * (1 - pct / 100)));
-        } else {
-          const fixedFils = (promoPricing.promotion?.discountValue || 0) > 100 
-            ? promoPricing.promotion!.discountValue 
-            : Math.round((promoPricing.promotion?.discountValue || 0) * 1000);
-          vDiscounted = Math.max(500, vBase - fixedFils);
-        }
+        const { discountedPrice } = applyPromotionToPrice(vBase, promoPricing.promotion!);
         return {
           ...v,
-          price: vDiscounted,
-          compareAt: vBase,
+          price: discountedPrice,
+          compareAt: discountedPrice < vBase ? vBase : null,
         };
       });
     }

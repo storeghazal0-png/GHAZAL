@@ -2,7 +2,8 @@
 
 import { prisma } from '@/lib/db';
 import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
-import { getActivePromotions, computeProductPromotionPricing, findActivePromotionForProduct } from '@/lib/promotions';
+import { computeProductPromotionPricing, findActivePromotionForProduct, extractTargetProductIds } from '@/lib/promotions';
+import { loadActivePromotions } from '@/lib/promotions-server';
 
 export async function getPaginatedProducts({
   skip = 0,
@@ -50,8 +51,8 @@ export async function getPaginatedProducts({
       };
     }
 
-    const activePromos = getActivePromotions('STOREFRONT');
-    const promoTargetIds = activePromos.map(p => p.targetProductId).filter(Boolean) as string[];
+    const activePromos = await loadActivePromotions('STOREFRONT');
+    const promoTargetIds = extractTargetProductIds(activePromos);
 
     if (filter === 'offers') {
       if (promoTargetIds.length > 0) {

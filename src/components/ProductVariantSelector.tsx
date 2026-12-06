@@ -83,6 +83,8 @@ export function ProductVariantSelector({
 
       if (existingItem) {
         existingItem.quantity += quantity;
+        existingItem.price = selectedVariant.price;
+        existingItem.originalPrice = (selectedVariant as any).compareAt || undefined;
         if (selectedImg) existingItem.image = selectedImg;
         existingItem.variantLabel = variantLabel;
         existingItem.colorName = selectedVariant.colorName || selectedVariant.scent || existingItem.colorName;

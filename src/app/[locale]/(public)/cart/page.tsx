@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { filsToDisplay } from '@/lib/money';
+import { syncStorefrontCartPromosAction } from '@/actions/rewards';
 
 export default function CartPage({ params }: { params: Promise<{ locale: string }> }) {
   const resolvedParams = React.use(params);
@@ -16,7 +17,22 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
     const saved = localStorage.getItem('ghazal_cart') || localStorage.getItem('dahab_cart');
     if (saved) {
       try {
-        setCart(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        setCart(parsed);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          syncStorefrontCartPromosAction(parsed)
+            .then((synced) => {
+              if (Array.isArray(synced) && synced.length > 0) {
+                setCart(synced);
+                try {
+                  localStorage.setItem('ghazal_cart', JSON.stringify(synced));
+                  localStorage.setItem('dahab_cart', JSON.stringify(synced));
+                  window.dispatchEvent(new Event('cart_updated'));
+                } catch {}
+              }
+            })
+            .catch(console.error);
+        }
       } catch (e) {}
     }
     setMounted(true);
@@ -141,8 +157,18 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                         </button>
                       </div>
 
-                      <div className="text-[var(--color-champagne-600)] font-bold text-lg">
-                        {filsToDisplay(item.price * item.quantity, isAr ? 'ar' : 'en')}
+                      <div className="flex items-center gap-2 text-[var(--color-champagne-600)] font-bold text-lg">
+                        {item.originalPrice && item.originalPrice > item.price && (
+                          <>
+                            <span className="text-[10px] font-black bg-[#E6007E] text-white px-1.5 py-0.5 rounded-md">
+                              -{item.discountPercent || Math.round(((item.originalPrice - item.price) / item.originalPrice) * 100)}%
+                            </span>
+                            <span className="text-xs text-zinc-400 line-through font-mono">
+                              {filsToDisplay(item.originalPrice * item.quantity, isAr ? 'ar' : 'en')}
+                            </span>
+                          </>
+                        )}
+                        <span>{filsToDisplay(item.price * item.quantity, isAr ? 'ar' : 'en')}</span>
                       </div>
                     </div>
                   </div>

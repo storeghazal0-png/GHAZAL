@@ -219,6 +219,10 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     setFormChannel(newChannel);
     if (newChannel === 'POS') {
       setFormRewardType('PERCENTAGE_DISCOUNT');
+      setFormTargetScope('SPECIFIC_PRODUCTS');
+      if (!formDiscountValue || formDiscountValue === '5.000') {
+        setFormDiscountValue('10');
+      }
     }
   };
 
@@ -231,7 +235,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     const onlineProducts = availableProducts.filter(p => p.channel !== 'POS');
     setFormGiftProductIds(onlineProducts.length > 0 ? [onlineProducts[0].id] : []);
     setFormOutOfStockPolicy('AUTO_PAUSE');
-    setFormTargetScope('ALL_PRODUCTS');
+    setFormTargetScope('SPECIFIC_PRODUCTS');
     setFormTargetProductIds([]);
     setDiscountProductSearch('');
     setDiscountScannerFeedback(null);
@@ -239,7 +243,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     setDiscountSelectedSubCatId('ALL');
     setGiftSelectedCatId('ALL');
     setGiftSelectedSubCatId('ALL');
-    setFormDiscountValue('5.000');
+    setFormDiscountValue('10');
     setFormMaxDiscount('');
     setFormMinSpend('35.000');
     setFormSpendBasis('ITEMS_BEFORE_DISCOUNT');
@@ -261,9 +265,12 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     setEditingRule(rule);
     setFormTitle(rule.title);
     setFormChannel(rule.channel || 'ONLINE');
-    const effectiveRewardType = rule.channel === 'POS' ? 'PERCENTAGE_DISCOUNT' : rule.rewardType;
+    const effectiveRewardType: RewardType =
+      rule.channel === 'POS' || rule.rewardType === 'FIXED_DISCOUNT'
+        ? 'PERCENTAGE_DISCOUNT'
+        : rule.rewardType;
     setFormRewardType(effectiveRewardType);
-    setFormTargetScope(rule.targetScope || 'ALL_PRODUCTS');
+    setFormTargetScope(effectiveRewardType === 'PERCENTAGE_DISCOUNT' ? 'SPECIFIC_PRODUCTS' : (rule.targetScope || 'ALL_PRODUCTS'));
     setFormTargetProductIds(rule.targetProductIds || []);
     setDiscountProductSearch('');
     setDiscountScannerFeedback(null);
@@ -276,7 +283,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     setFormOutOfStockPolicy(rule.outOfStockPolicy || 'AUTO_PAUSE');
     setFormDiscountValue(
       effectiveRewardType === 'PERCENTAGE_DISCOUNT'
-        ? rule.discountValue.toString()
+        ? (rule.rewardType === 'PERCENTAGE_DISCOUNT' ? rule.discountValue.toString() : '10')
         : (rule.discountValue / 1000).toFixed(3)
     );
     setFormMaxDiscount(rule.maxDiscountFils ? (rule.maxDiscountFils / 1000).toFixed(3) : '');
@@ -301,23 +308,19 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     if (!formTitle.trim()) {
       errs.title = 'عنوان المكافأة مطلوب بشكل إلزامي ليظهر للإدارة والزبائن.';
     }
-    const minSpendNum = parseFloat(formMinSpend);
-    if (isNaN(minSpendNum) || minSpendNum < 0) {
-      errs.minSpend = 'الحد الأدنى لقيمة السلة يجب أن يكون رقماً صحيحاً (د.أ).';
+    if (formRewardType !== 'PERCENTAGE_DISCOUNT') {
+      const minSpendNum = parseFloat(formMinSpend);
+      if (isNaN(minSpendNum) || minSpendNum < 0) {
+        errs.minSpend = 'الحد الأدنى لقيمة السلة يجب أن يكون رقماً صحيحاً (د.أ).';
+      }
     }
     if (formRewardType === 'FREE_GIFT' && formGiftProductIds.length === 0) {
       errs.giftProducts = 'يرجى اختيار منتج هدية واحد على الأقل.';
     }
-    if ((formRewardType === 'FIXED_DISCOUNT' || formRewardType === 'PERCENTAGE_DISCOUNT') && formTargetScope === 'SPECIFIC_PRODUCTS' && formTargetProductIds.length === 0) {
-      errs.targetProducts = 'يرجى اختيار أو مسح باركود منتج واحد على الأقل لتطبيق الخصم عليه.';
-    }
-    if (formRewardType === 'FIXED_DISCOUNT') {
-      const disc = parseFloat(formDiscountValue);
-      if (isNaN(disc) || disc <= 0) {
-        errs.discountValue = 'قيمة الخصم النقدي يجب أن تكون أكبر من 0 د.أ.';
-      }
-    }
     if (formRewardType === 'PERCENTAGE_DISCOUNT') {
+      if (formTargetProductIds.length === 0) {
+        errs.targetProducts = 'يرجى اختيار أو مسح باركود منتج واحد على الأقل لتطبيق الخصم عليه.';
+      }
       const pct = parseFloat(formDiscountValue);
       if (isNaN(pct) || pct <= 0 || pct > 100) {
         errs.discountValue = 'نسبة الخصم يجب أن تكون بين 1% و 100%.';
@@ -333,16 +336,14 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
 
     setIsSubmitting(true);
     try {
-      const minSpendFils = Math.round((parseFloat(formMinSpend) || 0) * 1000);
-      let discountVal = 0;
-      if (formRewardType === 'PERCENTAGE_DISCOUNT') {
-        discountVal = parseFloat(formDiscountValue) || 10;
-      } else if (formRewardType === 'FIXED_DISCOUNT') {
-        discountVal = Math.round((parseFloat(formDiscountValue) || 0) * 1000);
-      }
+      const isPercentageDiscount = formRewardType === 'PERCENTAGE_DISCOUNT';
+      const minSpendFils = isPercentageDiscount ? 0 : Math.round((parseFloat(formMinSpend) || 0) * 1000);
+      const discountVal = isPercentageDiscount ? (parseFloat(formDiscountValue) || 10) : 0;
 
-      const maxDiscountFils = formMaxDiscount ? Math.round((parseFloat(formMaxDiscount) || 0) * 1000) : undefined;
-      const totalUsageLimit = formTotalLimit ? parseInt(formTotalLimit) : undefined;
+      const maxDiscountFils = isPercentageDiscount && formMaxDiscount
+        ? Math.round((parseFloat(formMaxDiscount) || 0) * 1000)
+        : undefined;
+      const totalUsageLimit = !isPercentageDiscount && formTotalLimit ? parseInt(formTotalLimit) : undefined;
       const perCustomerLimit = formPerCustomerLimit ? parseInt(formPerCustomerLimit) : 1;
 
       const res = await createOrUpdateRewardRuleAction({
@@ -350,8 +351,8 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
         title: formTitle.trim(),
         channel: formChannel,
         rewardType: formRewardType,
-        targetScope: (formRewardType === 'FIXED_DISCOUNT' || formRewardType === 'PERCENTAGE_DISCOUNT') ? formTargetScope : 'ALL_PRODUCTS',
-        targetProductIds: (formRewardType === 'FIXED_DISCOUNT' || formRewardType === 'PERCENTAGE_DISCOUNT') && formTargetScope === 'SPECIFIC_PRODUCTS' ? formTargetProductIds : [],
+        targetScope: isPercentageDiscount ? 'SPECIFIC_PRODUCTS' : 'ALL_PRODUCTS',
+        targetProductIds: isPercentageDiscount ? formTargetProductIds : [],
         giftMode: formRewardType === 'FREE_GIFT' ? formGiftMode : undefined,
         giftProductIds: formRewardType === 'FREE_GIFT' ? formGiftProductIds : [],
         outOfStockPolicy: 'AUTO_PAUSE',
@@ -360,13 +361,13 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
         minSpendFils,
         spendCalculationBasis: formSpendBasis,
         includesShippingInThreshold: formIncludesShipping,
-        isStackable: formIsStackable,
-        priority: formPriority,
+        isStackable: isPercentageDiscount ? true : formIsStackable,
+        priority: isPercentageDiscount ? 1 : formPriority,
         stackingBehavior: formStackingBehavior,
         totalUsageLimit,
         perCustomerLimit,
         startsAt: formStartsAt ? new Date(formStartsAt).toISOString() : undefined,
-        endsAt: formEndsAt ? new Date(formEndsAt).toISOString() : undefined,
+        endsAt: formEndsAt || undefined,
         isActive: formIsActive
       });
 
@@ -1282,7 +1283,6 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                   <option value="ALL">كافة الأنواع</option>
                   <option value="FREE_GIFT">منتج هدية مجاني</option>
                   <option value="FREE_SHIPPING">توصيل مجاني</option>
-                  <option value="FIXED_DISCOUNT">خصم نقدي مباشر</option>
                   <option value="PERCENTAGE_DISCOUNT">خصم نسبة مئوية %</option>
                 </select>
               </div>
@@ -1293,6 +1293,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredRules.map((rule) => {
               const minSpendJOD = (rule.minSpendFils / 1000).toFixed(3);
+              const isPctRule = rule.rewardType === 'PERCENTAGE_DISCOUNT';
               return (
                 <div 
                   key={rule.id} 
@@ -1320,10 +1321,14 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                             }`}>
                               {rule.channel === 'POS' ? 'محل غزل (POS)' : rule.channel === 'BOTH' ? 'أونلاين + كاشير' : 'المتجر الإلكتروني'}
                             </span>
-                            <span>•</span>
-                            <span>الأولوية: #{rule.priority}</span>
-                            <span>•</span>
-                            <span>{rule.isStackable ? 'قابلة للدمج مع مكافآت أخرى' : 'غير قابلة للدمج (حصرية)'}</span>
+                            {!isPctRule && (
+                              <>
+                                <span>•</span>
+                                <span>الأولوية: #{rule.priority}</span>
+                                <span>•</span>
+                                <span>{rule.isStackable ? 'قابلة للدمج مع مكافآت أخرى' : 'غير قابلة للدمج (حصرية)'}</span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1333,16 +1338,23 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                     </div>
 
                     {/* Conditions & Threshold Details */}
-                    <div className="bg-zinc-50 rounded-2xl p-3 border border-zinc-200/70 space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-zinc-600">الحد الأدنى للسلة:</span>
-                        <span className="font-black font-mono text-zinc-900" dir="ltr">{minSpendJOD} د.أ</span>
+                    {isPctRule ? (
+                      <div className="bg-amber-50/70 rounded-2xl p-3 border border-amber-200/80 flex items-center justify-between text-xs">
+                        <span className="font-bold text-amber-900">نسبة الخصم المطبقة على المنتجات:</span>
+                        <span className="font-black font-mono text-sm text-[#E6007E]" dir="ltr">-{rule.discountValue}%</span>
                       </div>
-                      <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                        <span>طريقة احتساب الحد:</span>
-                        <span className="font-semibold text-zinc-700">قيمة المنتجات بالسلة</span>
+                    ) : (
+                      <div className="bg-zinc-50 rounded-2xl p-3 border border-zinc-200/70 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-zinc-600">الحد الأدنى للسلة:</span>
+                          <span className="font-black font-mono text-zinc-900" dir="ltr">{minSpendJOD} د.أ</span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                          <span>طريقة احتساب الحد:</span>
+                          <span className="font-semibold text-zinc-700">قيمة المنتجات بالسلة</span>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     {/* Gift or Discount Specific Preview */}
                     {rule.rewardType === 'FREE_GIFT' && (
@@ -1687,13 +1699,12 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                     </span>
                   )}
                 </div>
-                <div className={`grid gap-2.5 ${formChannel === 'POS' ? 'grid-cols-1 max-w-sm' : 'grid-cols-2 md:grid-cols-4'}`}>
+                <div className={`grid gap-2.5 ${formChannel === 'POS' ? 'grid-cols-1 max-w-sm' : 'grid-cols-1 sm:grid-cols-3'}`}>
                   {(formChannel === 'POS'
                     ? [{ id: 'PERCENTAGE_DISCOUNT', label: 'خصم نسبة مئوية', icon: '🏷️', desc: 'نسبة خصم مئوية (%) - حصرياً للكاشير' }]
                     : [
                         { id: 'FREE_GIFT', label: 'منتج هدية مجاني', icon: '🎁', desc: 'مستحضر تجميل أو عناية' },
                         { id: 'FREE_SHIPPING', label: 'توصيل مجاني', icon: '🚚', desc: 'إعفاء من رسوم الشحن' },
-                        { id: 'FIXED_DISCOUNT', label: 'خصم نقدي مباشر', icon: '💵', desc: 'مبلغ مالي ثابت (د.أ)' },
                         { id: 'PERCENTAGE_DISCOUNT', label: 'خصم نسبة مئوية', icon: '🏷️', desc: 'نسبة خصم مئوية (%)' },
                       ]
                   ).map((t) => (
@@ -1701,7 +1712,16 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                       key={t.id}
                       type="button"
                       disabled={formChannel === 'POS'}
-                      onClick={() => setFormRewardType(t.id as RewardType)}
+                      onClick={() => {
+                        const nextType = t.id as RewardType;
+                        setFormRewardType(nextType);
+                        if (nextType === 'PERCENTAGE_DISCOUNT') {
+                          setFormTargetScope('SPECIFIC_PRODUCTS');
+                          if (!formDiscountValue || formDiscountValue === '5.000') {
+                            setFormDiscountValue('10');
+                          }
+                        }
+                      }}
                       className={`p-3 rounded-2xl border text-center transition flex flex-col items-center justify-center gap-1 ${
                         formChannel === 'POS' ? 'cursor-default' : 'cursor-pointer'
                       } ${
@@ -1887,21 +1907,23 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                 </div>
               )}
 
-              {/* B. If FIXED_DISCOUNT or PERCENTAGE_DISCOUNT */}
-              {(formRewardType === 'FIXED_DISCOUNT' || formRewardType === 'PERCENTAGE_DISCOUNT') && (
+              {/* B. If PERCENTAGE_DISCOUNT */}
+              {formRewardType === 'PERCENTAGE_DISCOUNT' && (
                 <div className="bg-amber-50/50 p-5 rounded-3xl border border-amber-200 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block mb-1.5 text-zinc-900 font-bold">
-                        {formRewardType === 'FIXED_DISCOUNT' ? 'قيمة الخصم النقدي (د.أ): *' : 'نسبة الخصم المئوية (%): *'}
+                        نسبة الخصم المئوية (%): *
                       </label>
                       <input
                         type="number"
-                        step={formRewardType === 'FIXED_DISCOUNT' ? '0.25' : '1'}
+                        step="1"
+                        min="1"
+                        max="100"
                         required
                         value={formDiscountValue}
                         onChange={(e) => setFormDiscountValue(e.target.value)}
-                        placeholder={formRewardType === 'FIXED_DISCOUNT' ? '5.000' : '15'}
+                        placeholder="15"
                         className={`w-full border rounded-xl px-3 py-2 text-sm font-bold outline-none bg-white font-mono ${
                           errors.discountValue ? 'border-red-400 bg-red-50/20' : 'border-zinc-300'
                         }`}
@@ -1909,64 +1931,33 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                       {errors.discountValue && <p className="text-red-600 text-[11px] mt-1">{errors.discountValue}</p>}
                     </div>
 
-                    {formRewardType === 'PERCENTAGE_DISCOUNT' && (
-                      <div>
-                        <label className="block mb-1.5 text-zinc-900 font-bold">الحد الأقصى للخصم (د.أ - اختياري):</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={formMaxDiscount}
-                          onChange={(e) => setFormMaxDiscount(e.target.value)}
-                          placeholder="مثال: 10.000 (سقف الخصم)"
-                          className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-sm font-bold outline-none bg-white font-mono"
-                        />
-                        <span className="text-[10px] text-zinc-400 block mt-0.5">اتركيه فارغاً إذا لم ترغبي بوضع سقف</span>
-                      </div>
-                    )}
+                    <div>
+                      <label className="block mb-1.5 text-zinc-900 font-bold">الحد الأقصى للخصم (د.أ - اختياري):</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={formMaxDiscount}
+                        onChange={(e) => setFormMaxDiscount(e.target.value)}
+                        placeholder="مثال: 10.000 (سقف الخصم)"
+                        className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-sm font-bold outline-none bg-white font-mono"
+                      />
+                      <span className="text-[10px] text-zinc-400 block mt-0.5">اتركيه فارغاً إذا لم ترغبي بوضع سقف</span>
+                    </div>
                   </div>
 
-                  {/* Target Scope Selection: Basket vs Specific Products */}
+                  {/* Target Scope: Always Specific Product(s) */}
                   <div className="pt-3 border-t border-amber-200/80 space-y-3">
                     <div className="flex items-center justify-between">
-                      <label className="block text-zinc-900 font-extrabold text-xs">
-                        نطاق تطبيق الخصم: *
+                      <label className="flex items-center gap-1.5 text-zinc-900 font-extrabold text-xs">
+                        <Tag className="w-4 h-4 text-amber-700" />
+                        <span>المنتجات المشمولة بالخصم (منتج معين أو عدة منتجات): *</span>
                       </label>
                       <span className="text-[11px] text-amber-900 font-semibold">
-                        {formTargetScope === 'ALL_PRODUCTS' ? 'سارٍ على إجمالي السلة' : `مخصص لـ (${formTargetProductIds.length}) منتجات`}
+                        مخصص لـ ({formTargetProductIds.length}) منتجات
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setFormTargetScope('ALL_PRODUCTS')}
-                        className={`p-3 rounded-2xl border text-center transition flex items-center justify-center gap-2 cursor-pointer ${
-                          formTargetScope === 'ALL_PRODUCTS'
-                            ? 'bg-amber-600 text-white border-amber-600 shadow-xs ring-2 ring-amber-400/30'
-                            : 'bg-white hover:bg-amber-100/50 text-zinc-700 border-amber-200'
-                        }`}
-                      >
-                        <ShoppingBag className="w-4 h-4" />
-                        <span className="font-extrabold text-xs">خصم عام على كامل السلة</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setFormTargetScope('SPECIFIC_PRODUCTS')}
-                        className={`p-3 rounded-2xl border text-center transition flex items-center justify-center gap-2 cursor-pointer ${
-                          formTargetScope === 'SPECIFIC_PRODUCTS'
-                            ? 'bg-amber-600 text-white border-amber-600 shadow-xs ring-2 ring-amber-400/30'
-                            : 'bg-white hover:bg-amber-100/50 text-zinc-700 border-amber-200'
-                        }`}
-                      >
-                        <Tag className="w-4 h-4" />
-                        <span className="font-extrabold text-xs">خصم على منتج معين أو عدة منتجات</span>
-                      </button>
-                    </div>
-
-                    {/* When SPECIFIC_PRODUCTS is selected */}
-                    {formTargetScope === 'SPECIFIC_PRODUCTS' && (
-                      <div className="bg-white rounded-2xl p-4 border border-amber-200 space-y-3 mt-2">
+                    <div className="bg-white rounded-2xl p-4 border border-amber-200 space-y-3 mt-2">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <div>
                             <span className="font-extrabold text-xs text-zinc-900 block">
@@ -2151,69 +2142,72 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                         </div>
                         {errors.targetProducts && <p className="text-red-600 text-[11px]">{errors.targetProducts}</p>}
                       </div>
-                    )}
                   </div>
                 </div>
               )}
 
-              {/* 5. Minimum Spend Threshold (Simplified directly to cart products value) */}
-              <div className="bg-zinc-50 p-5 rounded-3xl border border-zinc-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-black text-sm text-zinc-900">الحد الأدنى لقيمة السلة:</h4>
-                  <span className="text-xs font-bold text-zinc-500 bg-white px-2.5 py-1 rounded-xl border border-zinc-200">
-                    طريقة الاحتساب: قيمة المنتجات بالسلة
-                  </span>
+              {/* 5. Minimum Spend Threshold (Only for FREE_GIFT / FREE_SHIPPING) */}
+              {formRewardType !== 'PERCENTAGE_DISCOUNT' && (
+                <div className="bg-zinc-50 p-5 rounded-3xl border border-zinc-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-black text-sm text-zinc-900">الحد الأدنى لقيمة السلة:</h4>
+                    <span className="text-xs font-bold text-zinc-500 bg-white px-2.5 py-1 rounded-xl border border-zinc-200">
+                      طريقة الاحتساب: قيمة المنتجات بالسلة
+                    </span>
+                  </div>
+                  <div>
+                    <label className="block mb-1.5 text-zinc-900 font-bold">قيمة منتجات السلة المطلوبة (د.أ): *</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      required
+                      value={formMinSpend}
+                      onChange={(e) => setFormMinSpend(e.target.value)}
+                      placeholder="مثال: 35.000"
+                      className={`w-full border rounded-xl px-3.5 py-2.5 text-sm font-bold outline-none bg-white font-mono ${
+                        errors.minSpend ? 'border-red-400 bg-red-50/20' : 'border-zinc-300'
+                      }`}
+                    />
+                    {errors.minSpend && <p className="text-red-600 text-[11px] mt-1">{errors.minSpend}</p>}
+                    <p className="text-[11px] text-zinc-500 font-medium mt-1">
+                      يتم احتساب التأهيل تلقائياً فور وصول مجموع منتجات السلة إلى هذا المبلغ أو تجاوزه.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <label className="block mb-1.5 text-zinc-900 font-bold">قيمة منتجات السلة المطلوبة (د.أ): *</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    required
-                    value={formMinSpend}
-                    onChange={(e) => setFormMinSpend(e.target.value)}
-                    placeholder="مثال: 35.000"
-                    className={`w-full border rounded-xl px-3.5 py-2.5 text-sm font-bold outline-none bg-white font-mono ${
-                      errors.minSpend ? 'border-red-400 bg-red-50/20' : 'border-zinc-300'
-                    }`}
-                  />
-                  {errors.minSpend && <p className="text-red-600 text-[11px] mt-1">{errors.minSpend}</p>}
-                  <p className="text-[11px] text-zinc-500 font-medium mt-1">
-                    يتم احتساب التأهيل تلقائياً فور وصول مجموع منتجات السلة إلى هذا المبلغ أو تجاوزه.
-                  </p>
-                </div>
-              </div>
+              )}
 
-              {/* 6. Stacking, Priority & Usage Limits */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block mb-1.5 text-zinc-900 font-bold">هل يمكن دمجها مع مكافآت أخرى؟</label>
-                  <select
-                    value={formIsStackable ? 'YES' : 'NO'}
-                    onChange={(e) => setFormIsStackable(e.target.value === 'YES')}
-                    className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-none bg-white"
-                  >
-                    <option value="NO">غير قابلة للدمج (حصرية)</option>
-                    <option value="YES">نعم، تدمج مع مكافآت أخرى</option>
-                  </select>
-                </div>
+              {/* 6. Stacking & Priority (Only for FREE_GIFT / FREE_SHIPPING) */}
+              {formRewardType !== 'PERCENTAGE_DISCOUNT' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block mb-1.5 text-zinc-900 font-bold">هل يمكن دمجها مع مكافآت أخرى؟</label>
+                    <select
+                      value={formIsStackable ? 'YES' : 'NO'}
+                      onChange={(e) => setFormIsStackable(e.target.value === 'YES')}
+                      className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-none bg-white"
+                    >
+                      <option value="NO">غير قابلة للدمج (حصرية)</option>
+                      <option value="YES">نعم، تدمج مع مكافآت أخرى</option>
+                    </select>
+                  </div>
 
-                <div>
-                  <label className="block mb-1.5 text-zinc-900 font-bold">الأولوية الرقمية (Priority):</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={formPriority}
-                    onChange={(e) => setFormPriority(parseInt(e.target.value) || 1)}
-                    className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-none bg-white font-mono"
-                  />
-                  <span className="text-[10px] text-zinc-400 block mt-0.5">الرقم 1 هو الأسبق بالتطبيق</span>
+                  <div>
+                    <label className="block mb-1.5 text-zinc-900 font-bold">الأولوية الرقمية (Priority):</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={formPriority}
+                      onChange={(e) => setFormPriority(parseInt(e.target.value) || 1)}
+                      className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-none bg-white font-mono"
+                    />
+                    <span className="text-[10px] text-zinc-400 block mt-0.5">الرقم 1 هو الأسبق بالتطبيق</span>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* 6. Validity Dates & Total Limit */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className={`grid grid-cols-1 gap-4 ${formRewardType === 'PERCENTAGE_DISCOUNT' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
                 <div>
                   <label className="block mb-1.5 text-zinc-900 font-bold">تاريخ بدء السريان: *</label>
                   <input
@@ -2235,30 +2229,35 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                   />
                 </div>
 
-                <div>
-                  <label className="block mb-1.5 text-zinc-900 font-bold">الحد الإجمالي لكافة الحملة:</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={formTotalLimit}
-                    onChange={(e) => setFormTotalLimit(e.target.value)}
-                    placeholder="مثال: 100 استبدال"
-                    className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-none bg-white font-mono"
-                  />
-                </div>
+                {formRewardType !== 'PERCENTAGE_DISCOUNT' && (
+                  <div>
+                    <label className="block mb-1.5 text-zinc-900 font-bold">الحد الإجمالي لكافة الحملة:</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={formTotalLimit}
+                      onChange={(e) => setFormTotalLimit(e.target.value)}
+                      placeholder="مثال: 100 استبدال"
+                      className="w-full border border-zinc-300 rounded-xl px-3 py-2 text-xs font-bold outline-none bg-white font-mono"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* 7. LIVE PREVIEW CARD BEFORE SAVING (المعاينة الموجزة لشروط المكافأة قبل الحفظ) */}
               <div className="border-2 border-dashed border-[#E6007E]/40 bg-pink-50/30 rounded-3xl p-4 md:p-5 space-y-2">
                 <div className="flex items-center gap-2 text-[#E6007E] font-black text-xs">
                   <Sparkles className="w-4 h-4" />
-                  <span>معاينة شروط المكافأة كما ستظهر وتُحسب فعلياً بالسلة:</span>
+                  <span>معاينة شروط المكافأة كما ستظهر وتُحسب فعلياً:</span>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs pt-1">
                   <div className="bg-white p-2.5 rounded-xl border border-pink-100">
-                    <span className="text-[10px] text-zinc-400 block font-bold">القناة والحد:</span>
+                    <span className="text-[10px] text-zinc-400 block font-bold">
+                      {formRewardType === 'PERCENTAGE_DISCOUNT' ? 'القناة المستهدفة:' : 'القناة والحد:'}
+                    </span>
                     <span className="font-black text-zinc-900 font-mono">
-                      {formChannel === 'POS' ? 'كاشير (POS)' : formChannel === 'BOTH' ? 'أونلاين + كاشير' : 'المتجر الإلكتروني'} | {formMinSpend || '0.000'} د.أ
+                      {formChannel === 'POS' ? 'كاشير (POS)' : formChannel === 'BOTH' ? 'أونلاين + كاشير' : 'المتجر الإلكتروني'}
+                      {formRewardType !== 'PERCENTAGE_DISCOUNT' ? ` | ${formMinSpend || '0.000'} د.أ` : ''}
                     </span>
                   </div>
                   <div className="bg-white p-2.5 rounded-xl border border-pink-100">
@@ -2266,13 +2265,17 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                     <span className="font-extrabold text-[#E6007E]">
                       {formRewardType === 'FREE_GIFT' ? 'هدية منتج تجميل' :
                        formRewardType === 'FREE_SHIPPING' ? 'توصيل مجاني لكافة المحافظات' :
-                       formRewardType === 'FIXED_DISCOUNT' ? `خصم ${formDiscountValue} د.أ` : `خصم ${formDiscountValue}%`}
+                       `خصم ${formDiscountValue}%`}
                     </span>
                   </div>
                   <div className="bg-white p-2.5 rounded-xl border border-pink-100">
-                    <span className="text-[10px] text-zinc-400 block font-bold">الدمج والحد:</span>
+                    <span className="text-[10px] text-zinc-400 block font-bold">
+                      {formRewardType === 'PERCENTAGE_DISCOUNT' ? 'المنتجات المشمولة:' : 'الدمج والحد:'}
+                    </span>
                     <span className="font-bold text-zinc-800">
-                      {formIsStackable ? 'قابلة للدمج' : 'حصرية'} | {formPerCustomerLimit || 1} لكل عميلة
+                      {formRewardType === 'PERCENTAGE_DISCOUNT'
+                        ? `${formTargetProductIds.length} منتجات محددة`
+                        : `${formIsStackable ? 'قابلة للدمج' : 'حصرية'} | ${formPerCustomerLimit || 1} لكل عميلة`}
                     </span>
                   </div>
                   <div className="bg-white p-2.5 rounded-xl border border-pink-100">

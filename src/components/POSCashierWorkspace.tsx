@@ -76,6 +76,9 @@ interface ProductVariant {
   price: number;
   costPrice?: number;
   compareAt?: number;
+  hasOffer?: boolean;
+  discountPercent?: number;
+  promotionTitle?: string;
   isActive: boolean;
   usesGlobalPricing: boolean;
 }
@@ -89,6 +92,9 @@ interface ProductItem {
   stockStatus: string;
   stockLiters: number;
   originalPriceFils?: number;
+  hasOffer?: boolean;
+  discountPercent?: number;
+  promotionTitle?: string;
   variants: ProductVariant[];
   imageUrl: string | null;
   accords?: AccordData[];
@@ -595,6 +601,40 @@ export function POSCashierWorkspace({
         try {
           localStorage.setItem('ghazal_pos_cached_catalog', JSON.stringify(res.products));
         } catch (e) {}
+
+        // Sync active cart items with latest POS catalog offer prices
+        setCart((prevCart) => {
+          if (!prevCart || prevCart.length === 0) return prevCart;
+          let changed = false;
+          const variantMap = new Map<string, any>();
+          for (const p of res.products) {
+            for (const v of (p.variants || [])) {
+              variantMap.set(v.id, v);
+            }
+          }
+          const nextCart = prevCart.map((item) => {
+            const latestVar = variantMap.get(item.variantId);
+            if (!latestVar) return item;
+            const nextHasOffer = Boolean(latestVar.hasOffer && latestVar.compareAt && latestVar.compareAt > latestVar.price);
+            if (
+              item.price !== latestVar.price ||
+              Boolean(item.hasOffer) !== nextHasOffer ||
+              item.discountPercent !== latestVar.discountPercent
+            ) {
+              changed = true;
+              return {
+                ...item,
+                price: latestVar.price,
+                originalPrice: nextHasOffer ? latestVar.compareAt : undefined,
+                hasOffer: nextHasOffer,
+                discountPercent: nextHasOffer ? latestVar.discountPercent : undefined,
+                promotionTitle: nextHasOffer ? latestVar.promotionTitle : undefined,
+              };
+            }
+            return item;
+          });
+          return changed ? nextCart : prevCart;
+        });
       }
       if (printRes) {
         setPrintingSettings(prev => ({ ...prev, ...printRes }));
@@ -879,13 +919,20 @@ export function POSCashierWorkspace({
   };
 
   const handleAddVariantDirect = (product: ProductItem, variant: ProductVariant) => {
+    const hasOffer = Boolean(variant.hasOffer && variant.compareAt && variant.compareAt > variant.price);
     const existingIdx = cart.findIndex(item => item.variantId === variant.id);
     if (existingIdx > -1) {
       const updated = [...cart];
       updated[existingIdx].quantity += 1;
+      updated[existingIdx].price = variant.price;
+      updated[existingIdx].originalPrice = hasOffer ? variant.compareAt : undefined;
+      updated[existingIdx].hasOffer = hasOffer;
+      updated[existingIdx].discountPercent = hasOffer ? variant.discountPercent : undefined;
+      updated[existingIdx].promotionTitle = hasOffer ? variant.promotionTitle : undefined;
       setCart(updated);
     } else {
       setCart(prev => [...prev, {
+        productId: product.id,
         variantId: variant.id,
         sku: variant.sku,
         name: product.nameAr,
@@ -894,6 +941,10 @@ export function POSCashierWorkspace({
         colorName: variant.colorName,
         colorHex: variant.colorHex,
         price: variant.price,
+        originalPrice: hasOffer ? variant.compareAt : undefined,
+        hasOffer,
+        discountPercent: hasOffer ? variant.discountPercent : undefined,
+        promotionTitle: hasOffer ? variant.promotionTitle : undefined,
         costPrice: variant.costPrice || 0,
         quantity: 1
       }]);
@@ -922,19 +973,28 @@ export function POSCashierWorkspace({
     const name = matchedProduct?.nameAr || shortcut.name;
     const price = matchedVariant?.price || shortcut.price;
 
+    const hasOffer = Boolean(matchedVariant?.hasOffer && matchedVariant?.compareAt && matchedVariant.compareAt > price);
     const existingIdx = cart.findIndex(item => item.variantId === quickVariantId || (item.sku && item.sku === sku));
     if (existingIdx > -1) {
       const updated = [...cart];
       updated[existingIdx].quantity += 1;
+      updated[existingIdx].price = price;
+      updated[existingIdx].originalPrice = hasOffer ? matchedVariant?.compareAt : undefined;
+      updated[existingIdx].hasOffer = hasOffer;
+      updated[existingIdx].discountPercent = hasOffer ? matchedVariant?.discountPercent : undefined;
       setCart(updated);
     } else {
       setCart(prev => [...prev, {
+        productId: matchedProduct?.id,
         variantId: quickVariantId,
         sku,
         name,
         size: matchedVariant?.size || 'سريع',
         shade: matchedVariant?.shade || 'كاش',
         price,
+        originalPrice: hasOffer ? matchedVariant?.compareAt : undefined,
+        hasOffer,
+        discountPercent: hasOffer ? matchedVariant?.discountPercent : undefined,
         quantity: 1
       }]);
     }
@@ -2382,6 +2442,7 @@ export function POSCashierWorkspace({
     const payload = {
       idempotencyKey: saleIdempotencyKey,
       items: cart.map(item => ({
+        productId: item.productId,
         variantId: item.variantId,
         sku: item.sku,
         name: item.name,
@@ -2846,7 +2907,15 @@ export function POSCashierWorkspace({
                             </span>
                           </td>
                           <td className="py-2.5 px-3 font-bold text-zinc-900">
-                            {product.nameAr}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>{product.nameAr}</span>
+                              {v.hasOffer && v.discountPercent && (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-gradient-to-r from-rose-600 to-[#E6007E] text-white text-[10px] font-black shadow-2xs">
+                                  <span>خصم</span>
+                                  <span dir="ltr">-{v.discountPercent}%</span>
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2.5 px-3 text-zinc-600">
                             <div className="flex items-center gap-1.5">
@@ -2856,8 +2925,19 @@ export function POSCashierWorkspace({
                               <span>{v.shade || v.colorName || (v.size && !['standard', 'standerd', 'default'].includes(String(v.size).toLowerCase()) ? v.size : 'منتج بسيط')}</span>
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 font-black text-zinc-900 font-mono">
-                            {((v.price) / 1000).toFixed(3)} د.أ
+                          <td className="py-2.5 px-3 font-black font-mono">
+                            {v.hasOffer && v.compareAt && v.compareAt > v.price ? (
+                              <div className="flex flex-col leading-tight">
+                                <span className="text-[10px] text-zinc-400 line-through">
+                                  {((v.compareAt) / 1000).toFixed(3)} د.أ
+                                </span>
+                                <span className="text-[#E6007E] font-black">
+                                  {((v.price) / 1000).toFixed(3)} د.أ
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-zinc-900">{((v.price) / 1000).toFixed(3)} د.أ</span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             <div className="flex items-center justify-center gap-1.5">
@@ -3045,9 +3125,16 @@ export function POSCashierWorkspace({
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                       <div className="min-w-0">
-                        <h4 className="font-bold text-zinc-900 truncate leading-snug" title={item.name}>
-                          {item.name}
-                        </h4>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h4 className="font-bold text-zinc-900 truncate leading-snug" title={item.name}>
+                            {item.name}
+                          </h4>
+                          {item.hasOffer && item.discountPercent && (
+                            <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-[#E6007E] text-white text-[9px] font-black shrink-0" dir="ltr">
+                              -{item.discountPercent}%
+                            </span>
+                          )}
+                        </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500 font-mono mt-0.5">
                           {((item.shade || item.colorName) || (item.size && !['standard', 'standerd', 'default'].includes(String(item.size).toLowerCase()))) && (
                             <span className="inline-block bg-zinc-100 text-zinc-700 px-1.5 py-0.2 rounded font-sans font-medium">
@@ -3060,8 +3147,19 @@ export function POSCashierWorkspace({
                     </div>
 
                     {/* Unit Price */}
-                    <div className="col-span-2 text-center font-mono font-bold text-zinc-700 text-xs">
-                      {((item.price) / 1000).toFixed(3)}
+                    <div className="col-span-2 text-center font-mono font-bold text-xs">
+                      {item.hasOffer && item.originalPrice && item.originalPrice > item.price ? (
+                        <div className="flex flex-col leading-tight">
+                          <span className="text-[10px] text-zinc-400 line-through">
+                            {((item.originalPrice) / 1000).toFixed(3)}
+                          </span>
+                          <span className="text-[#E6007E] font-black">
+                            {((item.price) / 1000).toFixed(3)}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-zinc-700">{((item.price) / 1000).toFixed(3)}</span>
+                      )}
                     </div>
 
                     {/* Quantity Stepper */}

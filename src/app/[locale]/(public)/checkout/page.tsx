@@ -5,7 +5,7 @@ import { processCheckout } from '@/actions/checkout';
 import { filsToDisplay } from '@/lib/money';
 import Link from 'next/link';
 import { JORDAN_GOVERNORATES_SHIPPING_ZONES } from '@/lib/shipping-zones';
-import { evaluateCartRewardsAction, RewardEvaluationResult } from '@/actions/rewards';
+import { evaluateCartRewardsAction, RewardEvaluationResult, syncStorefrontCartPromosAction } from '@/actions/rewards';
 import { Sparkles, Gift, Truck, Check, AlertCircle } from 'lucide-react';
 
 export default function CheckoutPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -36,7 +36,22 @@ export default function CheckoutPage({ params }: { params: Promise<{ locale: str
     const saved = localStorage.getItem('ghazal_cart') || localStorage.getItem('dahab_cart');
     if (saved) {
       try {
-        setCartItems(JSON.parse(saved));
+        const parsedCart = JSON.parse(saved);
+        setCartItems(parsedCart);
+        if (Array.isArray(parsedCart) && parsedCart.length > 0) {
+          syncStorefrontCartPromosAction(parsedCart)
+            .then((synced) => {
+              if (Array.isArray(synced) && synced.length > 0) {
+                setCartItems(synced);
+                try {
+                  localStorage.setItem('ghazal_cart', JSON.stringify(synced));
+                  localStorage.setItem('dahab_cart', JSON.stringify(synced));
+                  window.dispatchEvent(new Event('cart_updated'));
+                } catch {}
+              }
+            })
+            .catch(console.error);
+        }
       } catch (e) {}
     }
 
@@ -82,7 +97,13 @@ export default function CheckoutPage({ params }: { params: Promise<{ locale: str
     evaluateCartRewardsAction({
       subtotalFils: subtotal,
       shippingFeeFils: zoneFee,
-      selectedGiftId: selectedGiftId || undefined
+      selectedGiftId: selectedGiftId || undefined,
+      channel: 'ONLINE',
+      items: cartItems.map((it) => ({
+        productId: it.productId,
+        priceFils: it.price,
+        quantity: it.quantity,
+      })),
     }).then(res => {
       setRewardResult(res);
       if (res.appliedGift && !selectedGiftId) {
@@ -474,9 +495,21 @@ export default function CheckoutPage({ params }: { params: Promise<{ locale: str
                       </div>
                     </div>
                     <div className="flex flex-col items-end gap-1.5 shrink-0">
-                      <span className="font-bold text-sm text-zinc-800">
-                        {filsToDisplay(item.price * item.quantity, isAr ? 'ar' : 'en')}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {item.originalPrice && item.originalPrice > item.price && (
+                          <>
+                            <span className="text-[10px] font-black bg-[#E6007E] text-white px-1.5 py-0.5 rounded-md">
+                              -{item.discountPercent || Math.round(((item.originalPrice - item.price) / item.originalPrice) * 100)}%
+                            </span>
+                            <span className="text-xs text-zinc-400 line-through font-mono">
+                              {filsToDisplay(item.originalPrice * item.quantity, isAr ? 'ar' : 'en')}
+                            </span>
+                          </>
+                        )}
+                        <span className="font-bold text-sm text-zinc-800">
+                          {filsToDisplay(item.price * item.quantity, isAr ? 'ar' : 'en')}
+                        </span>
+                      </div>
                       <button 
                         onClick={() => removeItem(idx)}
                         className="text-[11px] text-red-400 hover:text-red-600 font-bold"

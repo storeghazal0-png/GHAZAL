@@ -6,7 +6,8 @@ import { MobileCategoriesFeed } from '@/components/MobileCategoriesFeed';
 import { PaginatedProductGrid } from '@/components/PaginatedProductGrid';
 import type { Metadata } from 'next';
 import { Sparkles, ShoppingBag, ArrowLeft, Tag } from 'lucide-react';
-import { getActivePromotions, computeProductPromotionPricing, findActivePromotionForProduct } from '@/lib/promotions';
+import { computeProductPromotionPricing, extractTargetProductIds } from '@/lib/promotions';
+import { loadActivePromotions } from '@/lib/promotions-server';
 import { getProductCustomBadges } from '@/actions/products';
 import { getSynchronizedCategories } from '@/actions/categories';
 
@@ -96,9 +97,9 @@ export default async function ShopPage({
     categoryParam === 'tools' ? 'beauty-tools' :
     categoryParam;
 
-  // Active storefront promotions from /admin/promotions
-  const activePromos = getActivePromotions('STOREFRONT');
-  const promoTargetIds = activePromos.map(p => p.targetProductId).filter(Boolean) as string[];
+  // Active storefront promotions from DB /admin/rewards
+  const activePromos = await loadActivePromotions('STOREFRONT');
+  const promoTargetIds = extractTargetProductIds(activePromos);
 
   let products: any[] = [];
   let totalCount = 0;
@@ -414,7 +415,7 @@ export default async function ShopPage({
             initialProducts={products}
             totalCount={totalCount}
             locale={locale}
-            filters={{ categoryId: categoryParam, genderId: genderStr, familyId: familyStr, q }}
+            filters={{ categoryId: categoryParam, genderId: genderStr, familyId: familyStr, q, filter: filterParam }}
           />
         </main>
       </div>

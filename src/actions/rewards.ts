@@ -3,6 +3,15 @@
 import { prisma } from '@/lib/db';
 import { requireAuth, requirePermission } from '@/lib/dal';
 import { revalidatePath } from 'next/cache';
+import {
+  applyPromotionToPrice,
+  buildPromotionsFromRewardRules,
+  findActivePromotionForProduct,
+  normalizeEndDate,
+} from '@/lib/promotions';
+import { loadActivePromotions } from '@/lib/promotions-server';
+import { invalidateLivePOSCatalog } from '@/actions/pos';
+import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
 
 export type RewardType = 'FREE_GIFT' | 'FREE_SHIPPING' | 'FIXED_DISCOUNT' | 'PERCENTAGE_DISCOUNT';
 export type RewardScope = 'ALL_PRODUCTS' | 'SPECIFIC_PRODUCTS';
@@ -170,48 +179,12 @@ async function syncRewardPromotions(rules: RewardRule[]): Promise<void> {
       } catch {}
     }
 
-    // Remove old promotions synced from rewards
-    currentPromotions = currentPromotions.filter(p => !p.id.startsWith('rew-promo-'));
+    // Remove old promotions synced from rewards, keep any manual promotions
+    currentPromotions = currentPromotions.filter(p => p && typeof p.id === 'string' && !p.id.startsWith('rew-promo-'));
 
-    // Add active targeted promotions
-    for (const rule of rules) {
-      if (
-        (rule.rewardType === 'FIXED_DISCOUNT' || rule.rewardType === 'PERCENTAGE_DISCOUNT') &&
-        rule.targetScope === 'SPECIFIC_PRODUCTS' &&
-        rule.targetProductIds &&
-        rule.targetProductIds.length > 0 &&
-        rule.isActive &&
-        rule.status === 'ACTIVE'
-      ) {
-        const promoChannel: 'STOREFRONT' | 'POS' | 'BOTH' = 
-          rule.channel === 'ONLINE' ? 'STOREFRONT' : 
-          rule.channel === 'POS' ? 'POS' : 'BOTH';
-        const discountType: 'FIXED' | 'PERCENTAGE' = rule.rewardType === 'FIXED_DISCOUNT' ? 'FIXED' : 'PERCENTAGE';
-
-        for (const prodId of rule.targetProductIds) {
-          const prodInfo = rule.targetProductsInfo?.find(p => p.id === prodId);
-          currentPromotions.push({
-            id: `rew-promo-${rule.id}-${prodId}`,
-            code: `REW-${rule.id.slice(-4)}-${prodId.slice(-4)}`,
-            title: rule.title,
-            targetProductId: prodId,
-            targetProductName: prodInfo?.nameAr || '',
-            channel: promoChannel,
-            discountType,
-            discountValue: rule.discountValue,
-            calculatedPercentage: rule.rewardType === 'PERCENTAGE_DISCOUNT' ? rule.discountValue : undefined,
-            maxDiscountFils: rule.maxDiscountFils,
-            minOrderTotalFils: rule.minSpendFils,
-            startsAt: rule.startsAt,
-            endsAt: rule.endsAt || new Date(Date.now() + 86400000 * 365).toISOString(),
-            usageCount: rule.currentUsageCount,
-            usageLimit: rule.totalUsageLimit,
-            isActive: true,
-            createdAt: rule.createdAt || new Date().toISOString()
-          });
-        }
-      }
-    }
+    // Rebuild active targeted promotions via shared helper
+    const syncedPromos = buildPromotionsFromRewardRules(rules);
+    currentPromotions.push(...syncedPromos);
 
     await prisma.siteSettings.upsert({
       where: { key: 'ghazal_promotions' },
@@ -223,6 +196,25 @@ async function syncRewardPromotions(rules: RewardRule[]): Promise<void> {
   } catch (err) {
     console.warn('Failed to sync reward promotions with ghazal_promotions:', err);
   }
+}
+
+async function revalidateRewardsAndCatalog(): Promise<void> {
+  try {
+    await invalidateLivePOSCatalog();
+  } catch {}
+  try {
+    revalidatePath('/admin/rewards');
+    revalidatePath('/admin/promotions');
+    revalidatePath('/pos/cashier');
+    revalidatePath('/ar', 'page');
+    revalidatePath('/en', 'page');
+    revalidatePath('/ar/shop', 'page');
+    revalidatePath('/en/shop', 'page');
+    revalidatePath('/[locale]', 'page');
+    revalidatePath('/[locale]/shop', 'page');
+    revalidatePath('/[locale]/products/[slug]', 'page');
+    revalidatePath('/[locale]/checkout', 'page');
+  } catch {}
 }
 
 const INITIAL_REWARD_RULES: RewardRule[] = [];
@@ -329,8 +321,9 @@ function computeRuleStatus(rule: RewardRule): { status: RuleStatus; reasonAr: st
   if (rule.startsAt && new Date(rule.startsAt).getTime() > now) {
     return { status: 'SCHEDULED', reasonAr: `مجدولة - يبدأ سريانها بتاريخ ${new Date(rule.startsAt).toLocaleDateString('ar-JO')}` };
   }
-  if (rule.endsAt && new Date(rule.endsAt).getTime() < now) {
-    return { status: 'EXPIRED', reasonAr: `منتهية - انتهت فترة السريان بتاريخ ${new Date(rule.endsAt).toLocaleDateString('ar-JO')}` };
+  const endDt = normalizeEndDate(rule.endsAt);
+  if (endDt && endDt.getTime() < now) {
+    return { status: 'EXPIRED', reasonAr: `منتهية - انتهت فترة السريان بتاريخ ${endDt.toLocaleDateString('ar-JO')}` };
   }
   if (rule.totalUsageLimit && rule.currentUsageCount >= rule.totalUsageLimit) {
     return { status: 'LIMIT_REACHED', reasonAr: `استُنفد حد الاستخدام الإجمالي للحملة (${rule.currentUsageCount}/${rule.totalUsageLimit})` };
@@ -377,12 +370,22 @@ export async function createOrUpdateRewardRuleAction(data: {
   const giftProductIds = data.giftProductIds || [];
   const giftProductsInfo = await getCatalogGiftProducts(giftProductIds);
 
-  const targetScope = data.targetScope || 'ALL_PRODUCTS';
+  const isPercentageDiscount = data.rewardType === 'PERCENTAGE_DISCOUNT';
+  // Product percentage discounts are always product-targeted (no cart-wide discount, no minSpend/priority/stacking/limit)
+  const targetScope: RewardScope = isPercentageDiscount
+    ? 'SPECIFIC_PRODUCTS'
+    : (data.targetScope || 'ALL_PRODUCTS');
   const targetProductIds = data.targetProductIds || [];
   const targetProductsInfo = targetScope === 'SPECIFIC_PRODUCTS' ? await getCatalogProductsInfo(targetProductIds) : [];
 
   const cleanStartsAt = data.startsAt ? new Date(data.startsAt).toISOString() : new Date().toISOString();
-  const cleanEndsAt = data.endsAt ? new Date(data.endsAt).toISOString() : undefined;
+  const normalizedEnd = normalizeEndDate(data.endsAt);
+  const cleanEndsAt = normalizedEnd ? normalizedEnd.toISOString() : undefined;
+
+  const effectiveMinSpendFils = isPercentageDiscount ? 0 : data.minSpendFils;
+  const effectiveIsStackable = isPercentageDiscount ? true : data.isStackable;
+  const effectivePriority = isPercentageDiscount ? 1 : data.priority;
+  const effectiveTotalLimit = isPercentageDiscount ? undefined : data.totalUsageLimit;
 
   if (data.id) {
     const idx = rules.findIndex(r => r.id === data.id);
@@ -402,13 +405,13 @@ export async function createOrUpdateRewardRuleAction(data: {
         outOfStockPolicy: data.outOfStockPolicy || 'AUTO_PAUSE',
         discountValue: data.discountValue || 0,
         maxDiscountFils: data.maxDiscountFils,
-        minSpendFils: data.minSpendFils,
+        minSpendFils: effectiveMinSpendFils,
         spendCalculationBasis: data.spendCalculationBasis,
         includesShippingInThreshold: data.includesShippingInThreshold,
-        isStackable: data.isStackable,
-        priority: data.priority || existing.priority,
+        isStackable: effectiveIsStackable,
+        priority: effectivePriority || existing.priority || 1,
         stackingBehavior: data.stackingBehavior || 'APPLY_HIGHEST_ONLY',
-        totalUsageLimit: data.totalUsageLimit,
+        totalUsageLimit: effectiveTotalLimit,
         perCustomerLimit: data.perCustomerLimit || 1,
         startsAt: cleanStartsAt,
         endsAt: cleanEndsAt,
@@ -436,13 +439,13 @@ export async function createOrUpdateRewardRuleAction(data: {
       outOfStockPolicy: data.outOfStockPolicy || 'AUTO_PAUSE',
       discountValue: data.discountValue || 0,
       maxDiscountFils: data.maxDiscountFils,
-      minSpendFils: data.minSpendFils,
+      minSpendFils: effectiveMinSpendFils,
       spendCalculationBasis: data.spendCalculationBasis,
       includesShippingInThreshold: data.includesShippingInThreshold,
-      isStackable: data.isStackable,
-      priority: data.priority || (rules.length + 1),
+      isStackable: effectiveIsStackable,
+      priority: effectivePriority || (rules.length + 1),
       stackingBehavior: data.stackingBehavior || 'APPLY_HIGHEST_ONLY',
-      totalUsageLimit: data.totalUsageLimit,
+      totalUsageLimit: effectiveTotalLimit,
       perCustomerLimit: data.perCustomerLimit || 1,
       currentUsageCount: 0,
       startsAt: cleanStartsAt,
@@ -460,10 +463,7 @@ export async function createOrUpdateRewardRuleAction(data: {
 
   await saveRulesStore(rules);
   await syncRewardPromotions(rules);
-  revalidatePath('/admin/rewards');
-  revalidatePath('/admin/promotions');
-  revalidatePath('/pos/cashier');
-  revalidatePath('/[locale]/shop', 'page');
+  await revalidateRewardsAndCatalog();
   return { success: true, rules: await getAllRewardRulesAction() };
 }
 
@@ -480,9 +480,7 @@ export async function toggleRewardRuleStatusAction(ruleId: string) {
 
   await saveRulesStore(rules);
   await syncRewardPromotions(rules);
-  revalidatePath('/admin/rewards');
-  revalidatePath('/admin/promotions');
-  revalidatePath('/pos/cashier');
+  await revalidateRewardsAndCatalog();
   return { success: true, rule };
 }
 
@@ -495,9 +493,7 @@ export async function deleteRewardRuleAction(ruleId: string) {
     await saveRulesStore(rules);
     await syncRewardPromotions(rules);
   }
-  revalidatePath('/admin/rewards');
-  revalidatePath('/admin/promotions');
-  revalidatePath('/pos/cashier');
+  await revalidateRewardsAndCatalog();
   return { success: true };
 }
 
@@ -712,26 +708,19 @@ export async function evaluateCartRewardsAction(params: {
     }
   }
 
-  // 3. Evaluate DISCOUNT rules
-  const qualifiedDiscountRules = qualifiedRules.filter(r => r.rewardType === 'FIXED_DISCOUNT' || r.rewardType === 'PERCENTAGE_DISCOUNT');
+  // 3. Evaluate CART-LEVEL DISCOUNT rules only (legacy ALL_PRODUCTS discounts).
+  // Product-targeted discounts (SPECIFIC_PRODUCTS) are applied directly on product/variant prices
+  // via ghazal_promotions & computeProductPromotionPricing so they are never double-discounted.
+  const qualifiedDiscountRules = qualifiedRules.filter(
+    r =>
+      (r.rewardType === 'FIXED_DISCOUNT' || r.rewardType === 'PERCENTAGE_DISCOUNT') &&
+      r.targetScope !== 'SPECIFIC_PRODUCTS'
+  );
   if (qualifiedDiscountRules.length > 0) {
     // Sort discounts by calculated discount value descending
     const evaluatedDiscounts = qualifiedDiscountRules.map(rule => {
       let val = 0;
-      let eligibleSpendFils = subtotalFils;
-
-      // If this rule targets specific products, calculate only on matching items in the cart
-      if (rule.targetScope === 'SPECIFIC_PRODUCTS' && rule.targetProductIds && rule.targetProductIds.length > 0) {
-        if (items && items.length > 0) {
-          const matchingItems = items.filter(item => 
-            item.productId && rule.targetProductIds!.includes(item.productId)
-          );
-          eligibleSpendFils = matchingItems.reduce((sum, item) => {
-            const p = item.priceFils !== undefined ? item.priceFils : (item.price || 0);
-            return sum + (p * (item.quantity || 1));
-          }, 0);
-        }
-      }
+      const eligibleSpendFils = subtotalFils;
 
       if (eligibleSpendFils > 0) {
         if (rule.rewardType === 'FIXED_DISCOUNT') {
@@ -783,6 +772,83 @@ export async function evaluateCartRewardsAction(params: {
     notificationMessages,
     settings
   };
+}
+
+/**
+ * Syncs storefront cart items with authoritative DB variant prices and active STOREFRONT promotions.
+ * Ensures items added before or after an offer toggle always reflect the exact current promotional price.
+ */
+export async function syncStorefrontCartPromosAction(
+  cartItems: Array<{
+    productId?: string;
+    variantId: string;
+    sku?: string;
+    price: number;
+    originalPrice?: number;
+    discountPercent?: number;
+    quantity: number;
+    [key: string]: any;
+  }>
+): Promise<typeof cartItems> {
+  if (!Array.isArray(cartItems) || cartItems.length === 0) return [];
+  try {
+    const activePromos = await loadActivePromotions('STOREFRONT');
+    const variantIds = cartItems.map((it) => it.variantId).filter(Boolean);
+    let dbVariants: any[] = [];
+    try {
+      dbVariants = await prisma.productVariant.findMany({
+        where: { id: { in: variantIds }, isActive: true },
+        include: { product: { select: { id: true, slug: true, sku: true } } },
+      });
+    } catch {}
+    const variantMap = new Map(dbVariants.map((v) => [v.id, v]));
+
+    return cartItems.map((item) => {
+      let basePrice = item.originalPrice || item.price;
+      let productId = item.productId;
+      let slugOrSku = item.sku;
+
+      const dbVar = variantMap.get(item.variantId);
+      if (dbVar) {
+        basePrice = dbVar.price;
+        productId = dbVar.productId;
+        slugOrSku = dbVar.product?.slug || dbVar.product?.sku || item.sku;
+      } else {
+        for (const prod of COSMETICS_CATALOG) {
+          const found = prod.variants.find((v) => v.id === item.variantId);
+          if (found) {
+            basePrice = found.price;
+            productId = prod.id;
+            slugOrSku = prod.slug || prod.sku;
+            break;
+          }
+        }
+      }
+
+      const promo = findActivePromotionForProduct(productId, slugOrSku, 'STOREFRONT', activePromos);
+      if (promo) {
+        const { discountedPrice, discountPercent } = applyPromotionToPrice(basePrice, promo);
+        return {
+          ...item,
+          price: discountedPrice,
+          originalPrice: discountedPrice < basePrice ? basePrice : undefined,
+          discountPercent: discountedPrice < basePrice ? discountPercent : undefined,
+          promotionTitle: promo.title,
+        };
+      }
+
+      return {
+        ...item,
+        price: basePrice,
+        originalPrice: undefined,
+        discountPercent: undefined,
+        promotionTitle: undefined,
+      };
+    });
+  } catch (err) {
+    console.warn('syncStorefrontCartPromosAction failed:', err);
+    return cartItems;
+  }
 }
 
 export async function recordRewardRedemptionForOrderAction(params: {

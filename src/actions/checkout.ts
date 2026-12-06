@@ -7,6 +7,8 @@ import { getShippingZoneById, JORDAN_GOVERNORATES_SHIPPING_ZONES } from '@/lib/s
 import { getShippingZonesList } from '@/actions/shipping';
 import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
 import { recordRewardRedemptionForOrderAction, evaluateCartRewardsAction } from '@/actions/rewards';
+import { applyPromotionToPrice, findActivePromotionForProduct } from '@/lib/promotions';
+import { loadActivePromotions } from '@/lib/promotions-server';
 import { saveDemoOrder, getDemoOrders, DemoOrder } from '@/lib/orders-catalog';
 import { sendNewOrderNotificationEmail } from '@/lib/email';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
@@ -143,11 +145,13 @@ export async function processCheckout(prevState: any, formData: FormData) {
   try {
     variants = await prisma.productVariant.findMany({
       where: { id: { in: variantIds }, isActive: true },
-      include: { product: { select: { nameAr: true, nameEn: true, id: true } } },
+      include: { product: { select: { nameAr: true, nameEn: true, id: true, slug: true, sku: true } } },
     });
   } catch (err) {
     // Database fallback to COSMETICS_CATALOG
   }
+
+  const activePromos = await loadActivePromotions('STOREFRONT');
 
   // إنشاء Map سريع للبحث من قاعدة البيانات
   const variantMap = new Map(variants.map(v => [v.id, v]));
@@ -204,7 +208,16 @@ export async function processCheckout(prevState: any, formData: FormData) {
       return { error: 'أحد المنتجات غير متوفر حالياً' };
     }
 
-    const unitPrice = variant.price;
+    const baseUnitPrice = variant.price;
+    const activePromo = findActivePromotionForProduct(
+      variant.productId,
+      variant.product?.slug || variant.product?.sku || variant.sku,
+      'STOREFRONT',
+      activePromos
+    );
+    const { discountedPrice: unitPrice, discountAmount: unitPromoDiscount } = activePromo
+      ? applyPromotionToPrice(baseUnitPrice, activePromo)
+      : { discountedPrice: baseUnitPrice, discountAmount: 0 };
     const total = unitPrice * quantity;
     totalAmount += total;
 
@@ -240,7 +253,7 @@ export async function processCheckout(prevState: any, formData: FormData) {
       unitPrice,
       total,
       costPrice: (variant as any).costPriceFils || (variant as any).costPrice || null,
-      discount: 0,
+      discount: unitPromoDiscount * quantity,
       taxAmount: 0
     });
   }
@@ -296,7 +309,13 @@ export async function processCheckout(prevState: any, formData: FormData) {
     const serverRewards = await evaluateCartRewardsAction({
       subtotalFils: totalAmount,
       shippingFeeFils: shippingCost,
-      selectedGiftId: appliedRewardsData?.selectedGiftId || appliedRewardsData?.appliedGift?.id
+      selectedGiftId: appliedRewardsData?.selectedGiftId || appliedRewardsData?.appliedGift?.id,
+      channel: 'ONLINE',
+      items: orderItemsData.map(it => ({
+        productId: it.productId,
+        priceFils: it.unitPrice,
+        quantity: it.quantity
+      }))
     });
 
     if (serverRewards.freeShippingApplied) {
@@ -341,7 +360,7 @@ export async function processCheckout(prevState: any, formData: FormData) {
       const isLast = i === paidItems.length - 1;
       const itDiscount = isLast ? (rewardDiscountFils - runningDiscount) : Math.round((it.total / totalAmount) * rewardDiscountFils);
       runningDiscount += itDiscount;
-      it.discount = itDiscount;
+      it.discount = (it.discount || 0) + itDiscount;
     }
   }
 

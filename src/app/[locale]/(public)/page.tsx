@@ -8,7 +8,8 @@ import { HeroCarousel } from '@/components/HeroCarousel';
 import { getHeroSlides, getHeroCarouselSettings } from '@/actions/homepage-cms';
 import { getSynchronizedCategories } from '@/actions/categories';
 import { HomeProductShowcase } from '@/components/HomeProductShowcase';
-import { getActivePromotions, findActivePromotionForProduct, computeProductPromotionPricing } from '@/lib/promotions';
+import { computeProductPromotionPricing, extractTargetProductIds } from '@/lib/promotions';
+import { loadActivePromotions } from '@/lib/promotions-server';
 import { getProductCustomBadges } from '@/actions/products';
 import {
   PerfumeIcon,
@@ -146,11 +147,37 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
     };
   });
 
-  // 2. Real Storefront Products from the unified catalog
-  const customBadges = await getProductCustomBadges();
-  const activePromotions = getActivePromotions('STOREFRONT');
+  // 2. Real Storefront Products & Active Offers from DB
+  const [customBadges, activePromotions] = await Promise.all([
+    getProductCustomBadges(),
+    loadActivePromotions('STOREFRONT'),
+  ]);
+  const promoTargetIds = extractTargetProductIds(activePromotions);
 
-  const realBestSellers = dbProducts.map(p => {
+  let offerDbProducts: any[] = [];
+  if (promoTargetIds.length > 0) {
+    try {
+      offerDbProducts = await prisma.product.findMany({
+        where: {
+          isVisible: true,
+          OR: [
+            { id: { in: promoTargetIds } },
+            { slug: { in: promoTargetIds } },
+          ],
+        },
+        take: 16,
+        include: {
+          variants: { where: { isActive: true }, orderBy: { price: 'asc' }, take: 1 },
+          images: { where: { isMain: true }, take: 1 },
+          category: true,
+        },
+      });
+    } catch (err) {
+      console.warn('Offer products query bypassed:', err);
+    }
+  }
+
+  const mapToShowcase = (p: any) => {
     const primaryVariant = p.variants?.[0];
     const lowestPrice = primaryVariant ? primaryVariant.price : 0;
     const promoPricing = computeProductPromotionPricing({ ...p, priceFils: lowestPrice }, 'STOREFRONT', activePromotions);
@@ -163,6 +190,7 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
       priceFils: promoPricing.priceFils,
       originalPriceFils: promoPricing.originalPriceFils,
       discountPercent: promoPricing.discountPercent,
+      hasOffer: promoPricing.hasOffer,
       rating: p.rating || 5.0,
       reviewsCount: p.reviewsCount || 0,
       shade: primaryVariant?.shade || '',
@@ -170,12 +198,12 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
       tag: customBadges[p.id] || customBadges[p.slug] || p.reviewReasons?.replace('TAG:', '') || undefined,
       imageUrl: p.images?.[0]?.url || '/logo.png',
     };
-  });
+  };
 
-  // Filter only products that have an active promotion applied from /admin/promotions
-  const realOffers = realBestSellers.filter(p => 
-    findActivePromotionForProduct(p.id, p.slug, 'STOREFRONT', activePromotions) !== null
-  );
+  const realBestSellers = dbProducts.map(mapToShowcase);
+  const realOffers = offerDbProducts
+    .map(mapToShowcase)
+    .filter((p) => p.hasOffer);
 
 
   return (

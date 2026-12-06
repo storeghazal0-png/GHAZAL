@@ -13,6 +13,8 @@ import { revalidatePath } from 'next/cache';
 import { recordPOSSaleGoodsMovements } from '@/actions/settlements';
 import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
 import { formatJordanDateTime } from '@/lib/date';
+import { applyPromotionToPrice, applyPromotionsToPOSProducts, findActivePromotionForProduct } from '@/lib/promotions';
+import { loadActivePromotions } from '@/lib/promotions-server';
 
 // Global mutex map to serialize concurrent checkout execution per product variant
 const checkoutMutexes = new Map<string, Promise<void>>();
@@ -111,6 +113,7 @@ function syncCustomerDebtPayment(customerIdentifier: string, amountSettledFils: 
 }
 
 const posCheckoutItemSchema = z.object({
+  productId: z.string().optional(),
   variantId: z.string().min(1),
   quantity: z.number().int().positive('كمية المنتج يجب أن تكون رقماً موجباً'),
   sku: z.string().optional(),
@@ -300,6 +303,8 @@ export async function processPOSCheckout(data: any): Promise<{
       }
     } catch (e) {}
 
+    const activePosPromos = await loadActivePromotions('POS');
+
     const saleResult = await prisma.$transaction(async (tx) => {
       let subtotal = 0;
       const saleItemsData = [];
@@ -348,6 +353,19 @@ export async function processPOSCheckout(data: any): Promise<{
           unitPrice = globalPrices[variant.size] || variant.price;
         }
 
+        let promoUnitDiscount = 0;
+        const posPromo = findActivePromotionForProduct(
+          variant?.productId || (item as any).productId,
+          variant?.product?.slug || variant?.product?.sku || item.sku,
+          'POS',
+          activePosPromos
+        );
+        if (posPromo) {
+          const { discountedPrice, discountAmount } = applyPromotionToPrice(unitPrice, posPromo);
+          unitPrice = discountedPrice;
+          promoUnitDiscount = discountAmount;
+        }
+
         if (!effectiveVariantId) {
           // Find any active variant in the database to satisfy FK constraint for quick/custom sales
           const anyVariant = await tx.productVariant.findFirst({
@@ -381,7 +399,7 @@ export async function processPOSCheckout(data: any): Promise<{
           unitPrice,
           total,
           costPrice: costPriceSnapshot,
-          discount: 0,
+          discount: promoUnitDiscount * quantity,
           taxAmount: 0
         });
       }
@@ -426,7 +444,7 @@ export async function processPOSCheckout(data: any): Promise<{
           
           const itDiscount = isLast ? (discount - runningDiscount) : Math.round(discount * itRatio);
           runningDiscount += itDiscount;
-          it.discount = itDiscount;
+          it.discount = (it.discount || 0) + itDiscount;
 
           const itNet = Math.max(0, it.total - itDiscount);
           const itTax = isLast 
@@ -2583,6 +2601,7 @@ export async function getLivePOSCatalog(): Promise<{
 
       products = productsRaw.map(p => ({
         id: p.id,
+        slug: p.slug,
         nameAr: p.nameAr,
         nameEn: p.nameEn,
         sku: p.sku,
@@ -2603,6 +2622,7 @@ export async function getLivePOSCatalog(): Promise<{
 
     const catalogPOSProducts = COSMETICS_CATALOG.filter(p => (p as any).isVisible !== false && p.channel !== 'ONLINE').map(p => ({
       id: p.id,
+      slug: p.slug,
       nameAr: p.nameAr,
       nameEn: p.nameEn,
       sku: p.sku,
@@ -2625,10 +2645,13 @@ export async function getLivePOSCatalog(): Promise<{
     }));
 
     const existingIds = new Set(products.map(p => p.id));
-    const combined = [
+    const combinedRaw = [
       ...products,
       ...catalogPOSProducts.filter(cp => !existingIds.has(cp.id))
     ];
+
+    const activePosPromos = await loadActivePromotions('POS');
+    const combined = applyPromotionsToPOSProducts(combinedRaw, activePosPromos);
 
     const result = {
       success: true,

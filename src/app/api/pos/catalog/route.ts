@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { applyPromotionsToPOSProducts } from '@/lib/promotions';
+import { loadActivePromotions } from '@/lib/promotions-server';
 
 export async function GET() {
   try {
@@ -70,11 +72,14 @@ export async function GET() {
       ];
     }
 
+    const activePosPromos = await loadActivePromotions('POS');
+    const finalProducts = applyPromotionsToPOSProducts(products, activePosPromos);
+
     return NextResponse.json({
       success: true,
       shop: 'محل غزل للمكياج — عين الباشا',
-      count: products.length,
-      products,
+      count: finalProducts.length,
+      products: finalProducts,
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err?.message || 'Error loading catalog' }, { status: 500 });
