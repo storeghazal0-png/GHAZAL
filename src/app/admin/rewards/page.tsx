@@ -6,6 +6,8 @@ import { getRewardsDashboardDataAction } from '@/actions/rewards';
 import { getSynchronizedCategories } from '@/actions/categories';
 import AdminRewardsClient from './AdminRewardsClient';
 
+export const dynamic = 'force-dynamic';
+
 export default async function AdminRewardsPage({
   searchParams
 }: {
@@ -42,7 +44,7 @@ export default async function AdminRewardsPage({
         images: { select: { url: true }, orderBy: { isMain: 'desc' }, take: 1 },
         variants: { select: { price: true, costPrice: true, barcode: true } }
       },
-      take: 3000,
+      take: 10000,
       orderBy: { nameAr: 'asc' }
     });
     if (dbProds && dbProds.length > 0) {

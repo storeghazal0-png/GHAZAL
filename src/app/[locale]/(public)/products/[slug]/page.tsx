@@ -14,7 +14,7 @@ import { ProductBackButton } from '@/components/ProductBackButton';
 import SuggestedProducts from '@/components/SuggestedProducts';
 import { ShieldCheck, Truck, RotateCcw, Heart, Share2, CheckCircle2 } from 'lucide-react';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 export const dynamicParams = true;
 
 /**
@@ -58,10 +58,6 @@ const getProductBySlugCached = cache(async (cleanSlug: string) => {
     return null;
   }
 });
-
-export async function generateStaticParams() {
-  return COSMETICS_CATALOG.map(p => ({ slug: p.slug }));
-}
 
 export async function generateMetadata({
   params,

@@ -142,6 +142,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
   const [formTargetScope, setFormTargetScope] = useState<RewardScope>('ALL_PRODUCTS');
   const [formTargetProductIds, setFormTargetProductIds] = useState<string[]>([]);
   const [discountProductSearch, setDiscountProductSearch] = useState('');
+  const [discountChannelFilter, setDiscountChannelFilter] = useState<'ALL' | 'ONLINE' | 'POS'>('ALL');
   const [isDiscountCameraScannerOpen, setIsDiscountCameraScannerOpen] = useState(false);
   const [discountScannerFeedback, setDiscountScannerFeedback] = useState<string | null>(null);
 
@@ -217,6 +218,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
 
   const handleChannelChange = (newChannel: 'ONLINE' | 'POS' | 'BOTH') => {
     setFormChannel(newChannel);
+    setDiscountChannelFilter('ALL');
     if (newChannel === 'POS') {
       setFormRewardType('PERCENTAGE_DISCOUNT');
       setFormTargetScope('SPECIFIC_PRODUCTS');
@@ -238,6 +240,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     setFormTargetScope('SPECIFIC_PRODUCTS');
     setFormTargetProductIds([]);
     setDiscountProductSearch('');
+    setDiscountChannelFilter('ALL');
     setDiscountScannerFeedback(null);
     setDiscountSelectedCatId('ALL');
     setDiscountSelectedSubCatId('ALL');
@@ -273,6 +276,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     setFormTargetScope(effectiveRewardType === 'PERCENTAGE_DISCOUNT' ? 'SPECIFIC_PRODUCTS' : (rule.targetScope || 'ALL_PRODUCTS'));
     setFormTargetProductIds(rule.targetProductIds || []);
     setDiscountProductSearch('');
+    setDiscountChannelFilter('ALL');
     setDiscountScannerFeedback(null);
     setDiscountSelectedCatId('ALL');
     setDiscountSelectedSubCatId('ALL');
@@ -580,6 +584,12 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
       prods = availableProducts.filter(p => p.channel !== 'ONLINE');
     } else if (formChannel === 'ONLINE') {
       prods = availableProducts.filter(p => p.channel !== 'POS');
+    } else if (formChannel === 'BOTH') {
+      if (discountChannelFilter === 'ONLINE') {
+        prods = availableProducts.filter(p => p.channel !== 'POS');
+      } else if (discountChannelFilter === 'POS') {
+        prods = availableProducts.filter(p => p.channel !== 'ONLINE');
+      }
     }
 
     // Category / Subcategory Filter
@@ -606,7 +616,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
       const matchVariants = p.barcodes ? p.barcodes.some(b => b.toLowerCase().includes(q)) : false;
       return matchName || matchSku || matchBarcode || matchVariants;
     }).slice(0, 200);
-  }, [availableProducts, discountProductSearch, formChannel, discountSelectedCatId, discountSelectedSubCatId, subCategoriesMap]);
+  }, [availableProducts, discountProductSearch, formChannel, discountChannelFilter, discountSelectedCatId, discountSelectedSubCatId, subCategoriesMap]);
 
   const handleSelectAllFilteredDiscountProducts = () => {
     const idsToAdd = filteredDiscountProducts.map(p => p.id);
@@ -1987,6 +1997,31 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                           </div>
                         )}
 
+                        {/* Channel quick filter when BOTH is selected */}
+                        {formChannel === 'BOTH' && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-bold text-zinc-600">تصفية حسب القناة:</span>
+                            {[
+                              { id: 'ALL', label: 'الكل (المتجر + الكاشير)' },
+                              { id: 'ONLINE', label: 'منتجات المتجر فقط 🌐' },
+                              { id: 'POS', label: 'منتجات الكاشير فقط 🏪' },
+                            ].map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setDiscountChannelFilter(opt.id as 'ALL' | 'ONLINE' | 'POS')}
+                                className={`px-2.5 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+                                  discountChannelFilter === opt.id
+                                    ? 'bg-zinc-900 text-white border-zinc-900'
+                                    : 'bg-zinc-50 hover:bg-zinc-100 text-zinc-700 border-zinc-200'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
                         {/* Search Input */}
                         <div className="relative">
                           <Search className="w-3.5 h-3.5 text-zinc-400 absolute start-3 top-1/2 -translate-y-1/2" />
@@ -2011,9 +2046,16 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                         {/* Selected Products Preview Chips */}
                         {selectedTargetProducts.length > 0 && (
                           <div className="space-y-1.5">
-                            <span className="text-[11px] font-extrabold text-emerald-700">
-                              ✓ المنتجات المحددة حالياً للخصم ({selectedTargetProducts.length}):
-                            </span>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-extrabold text-emerald-700">
+                                ✓ المنتجات المحددة حالياً للخصم ({selectedTargetProducts.length}):
+                              </span>
+                              {formChannel === 'BOTH' && (
+                                <span className="text-[10px] font-bold text-zinc-600 bg-zinc-100 px-2 py-0.5 rounded-md">
+                                  متجر: {selectedTargetProducts.filter(p => p.channel === 'ONLINE').length} • كاشير: {selectedTargetProducts.filter(p => p.channel === 'POS').length} • مشترك: {selectedTargetProducts.filter(p => !p.channel || p.channel === 'SHARED').length}
+                                </span>
+                              )}
+                            </div>
                             <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto p-1.5 border border-emerald-100 rounded-xl bg-emerald-50/20">
                               {selectedTargetProducts.map(p => {
                                 const originalFils = p.price;

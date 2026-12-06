@@ -11,7 +11,7 @@ import { loadActivePromotions } from '@/lib/promotions-server';
 import { getProductCustomBadges } from '@/actions/products';
 import { getSynchronizedCategories } from '@/actions/categories';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 const BASE_URL = 'https://www.ghazal-mackup.com';
 
@@ -161,7 +161,7 @@ export default async function ShopPage({
     const [dbProducts, dbTotal, allSyncedCats, dbGenders, dbFamilies, fetchedBadges] = await Promise.all([
       prisma.product.findMany({
         where,
-        take: 40,
+        take: filterParam === 'offers' ? 100 : 40,
         skip: 0,
         select: {
           id: true,

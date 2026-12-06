@@ -54,26 +54,38 @@ export async function getPaginatedProducts({
     const activePromos = await loadActivePromotions('STOREFRONT');
     const promoTargetIds = extractTargetProductIds(activePromos);
 
+    const andConditions: any[] = [];
+
     if (filter === 'offers') {
+      const offerOr: any[] = [
+        { category: { slug: 'offers-gifts' } },
+        { category: { slug: 'offers' } },
+        { category: { name: { contains: 'عروض' } } },
+      ];
       if (promoTargetIds.length > 0) {
-        where.OR = [
+        offerOr.push(
           { id: { in: promoTargetIds } },
           { slug: { in: promoTargetIds } }
-        ];
-      } else {
-        where.id = 'NO_ACTIVE_PROMOTIONS';
+        );
       }
+      andConditions.push({ OR: offerOr });
     }
 
     if (genderId) where.genderId = genderId;
     if (familyId) where.familyId = familyId;
     
     if (q) {
-      where.OR = [
-        { nameAr: { contains: q, mode: 'insensitive' } },
-        { nameEn: { contains: q, mode: 'insensitive' } },
-        { sku: { contains: q, mode: 'insensitive' } }
-      ];
+      andConditions.push({
+        OR: [
+          { nameAr: { contains: q, mode: 'insensitive' } },
+          { nameEn: { contains: q, mode: 'insensitive' } },
+          { sku: { contains: q, mode: 'insensitive' } }
+        ]
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     let products: any[] = [];

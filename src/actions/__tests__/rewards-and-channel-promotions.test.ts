@@ -311,4 +311,60 @@ describe('Rewards & Channel-Specific Promotions (Storefront & POS)', () => {
     expect((updatedCatalog[4] as any).hasOffer).toBeUndefined();
     expect(updatedCatalog[4].variants[0].price).toBe(5000);
   });
+
+  it('activates discounts for ALL selected Store + POS + Shared products when reward channel is BOTH', async () => {
+    const todayStr = new Date().toLocaleDateString('en-CA');
+
+    const res = await createOrUpdateRewardRuleAction({
+      title: 'عرض كلاهما للمتجر والكاش',
+      rewardType: 'PERCENTAGE_DISCOUNT',
+      channel: 'BOTH',
+      targetScope: 'SPECIFIC_PRODUCTS',
+      targetProductIds: ['online-1', 'online-2', 'pos-1', 'pos-2', 'shared-1'],
+      discountValue: 20,
+      minSpendFils: 0,
+      spendCalculationBasis: 'ITEMS_BEFORE_DISCOUNT',
+      includesShippingInThreshold: false,
+      isStackable: true,
+      startsAt: todayStr,
+      endsAt: todayStr,
+      isActive: true,
+    });
+
+    expect(res.success).toBe(true);
+
+    (globalThis as any).__ghazal_resilient_promotions = undefined;
+    const storefrontPromos = await loadActivePromotions('STOREFRONT');
+    const posPromos = await loadActivePromotions('POS');
+
+    expect(storefrontPromos).toHaveLength(5);
+    expect(posPromos).toHaveLength(5);
+
+    // Storefront products (ONLINE + SHARED) get 20% off
+    const sf1 = computeProductPromotionPricing({ id: 'online-1', priceFils: 10000 }, 'STOREFRONT', storefrontPromos);
+    const sf2 = computeProductPromotionPricing({ id: 'online-2', priceFils: 15000 }, 'STOREFRONT', storefrontPromos);
+    const sfShared = computeProductPromotionPricing({ id: 'shared-1', priceFils: 5000 }, 'STOREFRONT', storefrontPromos);
+    expect(sf1.hasOffer).toBe(true);
+    expect(sf1.priceFils).toBe(8000);
+    expect(sf2.hasOffer).toBe(true);
+    expect(sf2.priceFils).toBe(12000);
+    expect(sfShared.hasOffer).toBe(true);
+    expect(sfShared.priceFils).toBe(4000);
+
+    // POS products (POS + SHARED) get 20% off
+    const posCatalog = applyPromotionsToPOSProducts(
+      [
+        { id: 'pos-1', slug: 'pos-1', sku: 'POS-1', variants: [{ id: 'vp1', price: 10000 }] },
+        { id: 'pos-2', slug: 'pos-2', sku: 'POS-2', variants: [{ id: 'vp2', price: 20000 }] },
+        { id: 'shared-1', slug: 'shared-1', sku: 'SH-1', variants: [{ id: 'vs1', price: 5000 }] },
+      ],
+      posPromos
+    );
+    expect((posCatalog[0] as any).hasOffer).toBe(true);
+    expect(posCatalog[0].variants[0].price).toBe(8000);
+    expect((posCatalog[1] as any).hasOffer).toBe(true);
+    expect(posCatalog[1].variants[0].price).toBe(16000);
+    expect((posCatalog[2] as any).hasOffer).toBe(true);
+    expect(posCatalog[2].variants[0].price).toBe(4000);
+  });
 });

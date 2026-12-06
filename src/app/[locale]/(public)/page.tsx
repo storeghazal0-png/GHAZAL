@@ -29,7 +29,7 @@ interface Params {
   locale?: string;
 }
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { locale = 'ar' } = await params;
@@ -165,7 +165,7 @@ export default async function StoreFrontPage({ params }: { params: Promise<Param
             { slug: { in: promoTargetIds } },
           ],
         },
-        take: 16,
+        take: 100,
         include: {
           variants: { where: { isActive: true }, orderBy: { price: 'asc' }, take: 1 },
           images: { where: { isMain: true }, take: 1 },
