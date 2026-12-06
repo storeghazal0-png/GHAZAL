@@ -2562,11 +2562,11 @@ export async function getPOSSalesHistory(filters?: {
 // LIVE POS CATALOG SYNCHRONIZATION (تزامن فوري للأصناف والأسعار مع الإدارة)
 // ====================================================================
 
-let livePOSCatalogCached: any = null;
+let livePOSCatalogRawCached: any[] | null = null;
 let livePOSCatalogExpiresAt = 0;
 
 export async function invalidateLivePOSCatalog() {
-  livePOSCatalogCached = null;
+  livePOSCatalogRawCached = null;
   livePOSCatalogExpiresAt = 0;
 }
 
@@ -2576,92 +2576,94 @@ export async function getLivePOSCatalog(): Promise<{
   timestamp: string;
 }> {
   const now = Date.now();
-  if (livePOSCatalogCached && livePOSCatalogExpiresAt > now) {
-    return livePOSCatalogCached;
-  }
 
   try {
-    let products: any[] = [];
-    try {
-      const productsRaw = await prisma.product.findMany({
-        where: { channel: { in: ['POS', 'SHARED'] } },
-        include: {
-          variants: {
-            where: { isActive: true }
-          },
-          images: {
-            where: { isMain: true },
-            take: 1
-          },
-          accords: {
-            include: { accord: true }
+    let combinedRaw: any[] = [];
+    if (livePOSCatalogRawCached && livePOSCatalogExpiresAt > now) {
+      combinedRaw = livePOSCatalogRawCached;
+    } else {
+      let products: any[] = [];
+      try {
+        const productsRaw = await prisma.product.findMany({
+          where: { channel: { in: ['POS', 'SHARED'] } },
+          include: {
+            variants: {
+              where: { isActive: true }
+            },
+            images: {
+              where: { isMain: true },
+              take: 1
+            },
+            accords: {
+              include: { accord: true }
+            }
           }
-        }
-      });
+        });
 
-      products = productsRaw.map(p => ({
+        products = productsRaw.map(p => ({
+          id: p.id,
+          slug: p.slug,
+          nameAr: p.nameAr,
+          nameEn: p.nameEn,
+          sku: p.sku,
+          shortDescription: p.shortDescription,
+          stockStatus: p.stockStatus,
+          variants: p.variants,
+          stockLiters: p.stockLiters,
+          imageUrl: p.images[0]?.url || null,
+          accords: p.accords.map(a => ({
+            id: a.accordId,
+            name: a.accord.name,
+            value: a.value
+          }))
+        }));
+      } catch (err) {
+        console.warn('Prisma product query skipped in getLivePOSCatalog, using beauty catalog fallback');
+      }
+
+      const catalogPOSProducts = COSMETICS_CATALOG.filter(p => (p as any).isVisible !== false && p.channel !== 'ONLINE').map(p => ({
         id: p.id,
         slug: p.slug,
         nameAr: p.nameAr,
         nameEn: p.nameEn,
         sku: p.sku,
         shortDescription: p.shortDescription,
-        stockStatus: p.stockStatus,
-        variants: p.variants,
-        stockLiters: p.stockLiters,
-        imageUrl: p.images[0]?.url || null,
-        accords: p.accords.map(a => ({
-          id: a.accordId,
-          name: a.accord.name,
-          value: a.value
-        }))
+        stockStatus: 'IN_STOCK',
+        variants: p.variants.filter(v => (v as any).isActive !== false).map(v => ({
+          id: v.id,
+          size: v.size,
+          shade: v.shade,
+          barcode: v.barcode,
+          sku: v.sku,
+          price: v.price,
+          costPrice: (v as any).costPrice,
+          isActive: true,
+          usesGlobalPricing: false,
+        })),
+        stockLiters: 100,
+        imageUrl: null,
+        accords: [],
       }));
-    } catch (err) {
-      console.warn('Prisma product query skipped in getLivePOSCatalog, using beauty catalog fallback');
+
+      const existingIds = new Set(products.map(p => p.id));
+      combinedRaw = [
+        ...products,
+        ...catalogPOSProducts.filter(cp => !existingIds.has(cp.id))
+      ];
+      livePOSCatalogRawCached = combinedRaw;
+      livePOSCatalogExpiresAt = now + 30_000;
     }
 
-    const catalogPOSProducts = COSMETICS_CATALOG.filter(p => (p as any).isVisible !== false && p.channel !== 'ONLINE').map(p => ({
-      id: p.id,
-      slug: p.slug,
-      nameAr: p.nameAr,
-      nameEn: p.nameEn,
-      sku: p.sku,
-      shortDescription: p.shortDescription,
-      stockStatus: 'IN_STOCK',
-      variants: p.variants.filter(v => (v as any).isActive !== false).map(v => ({
-        id: v.id,
-        size: v.size,
-        shade: v.shade,
-        barcode: v.barcode,
-        sku: v.sku,
-        price: v.price,
-        costPrice: (v as any).costPrice,
-        isActive: true,
-        usesGlobalPricing: false,
-      })),
-      stockLiters: 100,
-      imageUrl: null,
-      accords: [],
-    }));
-
-    const existingIds = new Set(products.map(p => p.id));
-    const combinedRaw = [
-      ...products,
-      ...catalogPOSProducts.filter(cp => !existingIds.has(cp.id))
-    ];
-
+    // Always hydrate live active POS promotions fresh from PostgreSQL so
+    // newly added/edited multi-product offers appear across all isolates immediately
     const activePosPromos = await loadActivePromotions('POS');
     const combined = applyPromotionsToPOSProducts(combinedRaw, activePosPromos);
 
-    const result = {
+    return {
       success: true,
       products: combined,
       timestamp: new Date().toISOString()
     };
-    livePOSCatalogCached = result;
-    livePOSCatalogExpiresAt = now + 30_000;
-
-    return result;
   } catch (error: any) {
     console.error('Error fetching live POS catalog:', error);
     return {

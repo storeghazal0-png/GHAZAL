@@ -8,7 +8,7 @@ export async function GET() {
     let products: any[] = [];
     try {
       products = await prisma.product.findMany({
-        where: { isVisible: true },
+        where: { channel: { in: ['POS', 'SHARED'] } },
         include: {
           variants: {
             where: { isActive: true },

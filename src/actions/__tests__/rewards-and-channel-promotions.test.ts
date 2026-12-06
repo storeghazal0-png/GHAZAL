@@ -74,6 +74,7 @@ import {
   computeProductPromotionPricing,
   filterActivePromotions,
   normalizeEndDate,
+  normalizeStartDate,
 } from '@/lib/promotions';
 import { loadActivePromotions } from '@/lib/promotions-server';
 import {
@@ -256,5 +257,58 @@ describe('Rewards & Channel-Specific Promotions (Storefront & POS)', () => {
     // The 4 fields must only render when formRewardType !== 'PERCENTAGE_DISCOUNT'
     expect(uiSource).toContain("formRewardType !== 'PERCENTAGE_DISCOUNT'");
     expect(uiSource).toContain('المنتجات المشمولة بالخصم (منتج معين أو عدة منتجات): *');
+  });
+
+  it('applies POS discount across multiple products in one rule and picks highest discount on overlap', async () => {
+    const todayStr = new Date().toLocaleDateString('en-CA');
+    const startDt = normalizeStartDate(todayStr);
+    expect(startDt).not.toBeNull();
+    expect(startDt!.toISOString()).toBe(new Date(`${todayStr}T00:00:00+03:00`).toISOString());
+
+    const res = await createOrUpdateRewardRuleAction({
+      title: 'خصم كاشير متعدد المنتجات',
+      rewardType: 'PERCENTAGE_DISCOUNT',
+      channel: 'POS',
+      targetScope: 'SPECIFIC_PRODUCTS',
+      targetProductIds: ['pos-1', 'pos-2', 'pos-3', 'pos-4'],
+      discountValue: 15,
+      minSpendFils: 0,
+      spendCalculationBasis: 'ITEMS_BEFORE_DISCOUNT',
+      includesShippingInThreshold: false,
+      isStackable: true,
+      startsAt: todayStr,
+      endsAt: todayStr,
+      isActive: true,
+    });
+
+    expect(res.success).toBe(true);
+
+    // Simulate cold isolate loading POS promotions
+    (globalThis as any).__ghazal_resilient_promotions = undefined;
+    const posPromos = await loadActivePromotions('POS');
+    expect(posPromos).toHaveLength(4);
+    expect(await loadActivePromotions('STOREFRONT')).toHaveLength(0);
+
+    const catalog = [
+      { id: 'pos-1', slug: 'p1', sku: 'S1', variants: [{ id: 'v1', price: 10000 }] },
+      { id: 'pos-2', slug: 'p2', sku: 'S2', variants: [{ id: 'v2', price: 20000 }] },
+      { id: 'pos-3', slug: 'p3', sku: 'S3', variants: [{ id: 'v3', price: 4000 }] },
+      { id: 'pos-4', slug: 'p4', sku: 'S4', variants: [{ id: 'v4', price: 6000 }, { id: 'v4b', price: 8000 }] },
+      { id: 'pos-other', slug: 'po', sku: 'SO', variants: [{ id: 'vo', price: 5000 }] },
+    ];
+
+    const updatedCatalog = applyPromotionsToPOSProducts(catalog, posPromos);
+
+    expect((updatedCatalog[0] as any).hasOffer).toBe(true);
+    expect(updatedCatalog[0].variants[0].price).toBe(8500);
+    expect((updatedCatalog[1] as any).hasOffer).toBe(true);
+    expect(updatedCatalog[1].variants[0].price).toBe(17000);
+    expect((updatedCatalog[2] as any).hasOffer).toBe(true);
+    expect(updatedCatalog[2].variants[0].price).toBe(3400);
+    expect((updatedCatalog[3] as any).hasOffer).toBe(true);
+    expect(updatedCatalog[3].variants[0].price).toBe(5100);
+    expect(updatedCatalog[3].variants[1].price).toBe(6800);
+    expect((updatedCatalog[4] as any).hasOffer).toBeUndefined();
+    expect(updatedCatalog[4].variants[0].price).toBe(5000);
   });
 });

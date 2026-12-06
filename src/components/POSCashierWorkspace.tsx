@@ -281,6 +281,7 @@ export function POSCashierWorkspace({
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
   const [isSyncingWithAdmin, setIsSyncingWithAdmin] = useState<boolean>(false);
   const [cachedCatalog, setCachedCatalog] = useState<ProductItem[]>(products || []);
+  const [showOffersOnly, setShowOffersOnly] = useState(false);
   const [isAddPosModalOpen, setIsAddPosModalOpen] = useState(false);
   const [posModalMode, setPosModalMode] = useState<'NEW' | 'EDIT'>('NEW');
   const [posProductSearch, setPosProductSearch] = useState('');
@@ -873,7 +874,18 @@ export function POSCashierWorkspace({
   };
 
   // Combine server products (or cached catalog in offline mode) with cashier custom items
-  const allAvailableProducts = [...customPosProducts, ...(cachedCatalog && cachedCatalog.length > 0 ? cachedCatalog : (products || []))];
+  const allAvailableProducts = useMemo(
+    () => [...customPosProducts, ...(cachedCatalog && cachedCatalog.length > 0 ? cachedCatalog : (products || []))],
+    [customPosProducts, cachedCatalog, products]
+  );
+
+  const isProductWithOffer = (p: ProductItem) =>
+    Boolean(p.hasOffer || (Array.isArray(p.variants) && p.variants.some((v) => v.hasOffer)));
+
+  const offerProducts = useMemo(
+    () => allAvailableProducts.filter(isProductWithOffer),
+    [allAvailableProducts]
+  );
 
   // Fast Autocomplete / Search results for the Add/Edit Product Modal
   const modalSearchResults = useMemo(() => {
@@ -891,28 +903,40 @@ export function POSCashierWorkspace({
     ).slice(0, 10);
   }, [allAvailableProducts, posProductSearch]);
 
-  // Filter products by name, SKU, barcode, shade, or color (memoized & capped for maximum rendering speed)
+  // Filter products by name, SKU, barcode, shade, or color; always prioritize active POS offers at the top
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const sourceList = showOffersOnly ? offerProducts : allAvailableProducts;
+
     if (!q) {
-      return allAvailableProducts.slice(0, 60);
+      if (showOffersOnly) {
+        return offerProducts;
+      }
+      const nonOffers = allAvailableProducts.filter((p) => !isProductWithOffer(p));
+      return [...offerProducts, ...nonOffers.slice(0, 60)];
     }
-    const results: ProductItem[] = [];
-    for (const p of allAvailableProducts) {
+
+    const offerMatches: ProductItem[] = [];
+    const regularMatches: ProductItem[] = [];
+    for (const p of sourceList) {
       if (
         p.nameAr.toLowerCase().includes(q) || 
         p.sku.toLowerCase().includes(q) ||
         (p.nameEn && p.nameEn.toLowerCase().includes(q)) ||
-        p.variants.some(v => v.barcode && v.barcode.includes(q)) ||
+        p.variants.some(v => v.barcode && v.barcode.toLowerCase().includes(q)) ||
         p.variants.some(v => v.shade && v.shade.toLowerCase().includes(q)) ||
         p.variants.some(v => v.colorName && v.colorName.toLowerCase().includes(q))
       ) {
-        results.push(p);
-        if (results.length >= 100) break; // Keep DOM agile and instantaneous
+        if (isProductWithOffer(p)) {
+          offerMatches.push(p);
+        } else {
+          regularMatches.push(p);
+        }
+        if (offerMatches.length + regularMatches.length >= 150) break;
       }
     }
-    return results;
-  }, [allAvailableProducts, search]);
+    return [...offerMatches, ...regularMatches];
+  }, [allAvailableProducts, offerProducts, search, showOffersOnly]);
 
   const handleSelectProduct = (product: ProductItem) => {
     setSelectedProduct(product);
@@ -2845,6 +2869,22 @@ export function POSCashierWorkspace({
                 <Edit3 className="w-3 h-3 text-zinc-600" />
                 <span>تعديل/إضافة كود</span>
               </button>
+
+              {offerProducts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowOffersOnly((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-lg font-extrabold text-xs transition border flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+                    showOffersOnly
+                      ? 'bg-[#E6007E] text-white border-[#E6007E]'
+                      : 'bg-pink-50 hover:bg-pink-100 text-[#E6007E] border-pink-200'
+                  }`}
+                  title="عرض الأصناف المشمولة بخصومات الكاشير النشطة"
+                >
+                  <Tag className="w-3.5 h-3.5" />
+                  <span>العروض النشطة ({offerProducts.length})</span>
+                </button>
+              )}
             </div>
 
             {/* Main Barcode & Code Scanner Input */}
@@ -2893,7 +2933,9 @@ export function POSCashierWorkspace({
                       return (
                         <tr 
                           key={`${product.id}-${v.id || vIdx}`}
-                          className="hover:bg-zinc-100/70 transition-colors group cursor-pointer"
+                          className={`transition-colors group cursor-pointer ${
+                            v.hasOffer ? 'bg-pink-50/40 hover:bg-pink-50/80' : 'hover:bg-zinc-100/70'
+                          }`}
                           onClick={() => {
                             handleAddVariantDirect(product, v);
                             playBeep();

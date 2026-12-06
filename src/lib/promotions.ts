@@ -19,6 +19,22 @@ export interface PromotionRecord {
 }
 
 /**
+ * Normalizes a start-date string. Date-only strings (YYYY-MM-DD) are treated
+ * as starting at midnight Jordan time (+03:00) so rules starting "today" are
+ * immediately active even between 00:00 and 03:00 AM local time.
+ */
+export function normalizeStartDate(startsAt?: string | null): Date | null {
+  if (!startsAt) return null;
+  const trimmed = startsAt.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return new Date(`${trimmed}T00:00:00+03:00`);
+  }
+  const d = new Date(trimmed);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/**
  * Normalizes an end-date string. Date-only strings (YYYY-MM-DD) are treated
  * as expiring at the end of that day (23:59:59.999Z) so rules ending "today"
  * stay active through the entire selected day.
@@ -55,7 +71,8 @@ export function buildPromotionsFromRewardRules(rules: any[]): PromotionRecord[] 
       continue;
     }
 
-    if (rule.startsAt && new Date(rule.startsAt) > now) continue;
+    const startDt = normalizeStartDate(rule.startsAt);
+    if (startDt && startDt > now) continue;
     const endDt = normalizeEndDate(rule.endsAt);
     if (endDt && endDt < now) continue;
     if (rule.totalUsageLimit && (rule.currentUsageCount || 0) >= rule.totalUsageLimit) continue;
@@ -108,7 +125,8 @@ export function filterActivePromotions(
   return promos.filter(p => {
     if (!p || !p.isActive) return false;
     if (p.channel !== 'BOTH' && p.channel !== channel) return false;
-    if (p.startsAt && new Date(p.startsAt) > now) return false;
+    const startDt = normalizeStartDate(p.startsAt);
+    if (startDt && startDt > now) return false;
     const endDt = normalizeEndDate(p.endsAt);
     if (endDt && endDt < now) return false;
     if (p.usageLimit && (p.usageCount || 0) >= p.usageLimit) return false;
@@ -149,26 +167,35 @@ export function getActivePromotions(channel: 'STOREFRONT' | 'POS' = 'STOREFRONT'
 }
 
 /**
- * Finds an active promotion for a given product (by id, slug, or sku).
+ * Finds the best active promotion for a given product (by id, slug, or sku).
  * ONLY returns a promotion if explicitly targeted.
  */
 export function findActivePromotionForProduct(
   productId?: string,
   productSlugOrSku?: string,
   channel: 'STOREFRONT' | 'POS' = 'STOREFRONT',
-  activePromos?: PromotionRecord[]
+  activePromos?: PromotionRecord[],
+  extraIdentifier?: string
 ): PromotionRecord | null {
   const promos = activePromos || getActivePromotions(channel);
   if (!promos || promos.length === 0) return null;
 
-  const pid = (productId || '').trim().toLowerCase();
-  const pslug = (productSlugOrSku || '').trim().toLowerCase();
+  const keys = [productId, productSlugOrSku, extraIdentifier]
+    .map(k => (k || '').trim().toLowerCase())
+    .filter(Boolean);
+  if (keys.length === 0) return null;
 
-  return promos.find(p => {
+  const matching = promos.filter(p => {
     if (!p.targetProductId) return false;
     const targets = p.targetProductId.split(',').map(s => s.trim().toLowerCase());
-    return Boolean((pid && targets.includes(pid)) || (pslug && targets.includes(pslug)));
-  }) || null;
+    return keys.some(k => targets.includes(k));
+  });
+
+  if (matching.length === 0) return null;
+  if (matching.length === 1) return matching[0];
+
+  // Pick the highest discount if multiple active promotions target the same product
+  return matching.sort((a, b) => (b.discountValue || 0) - (a.discountValue || 0))[0];
 }
 
 /**
@@ -290,7 +317,7 @@ export function applyPromotionsToPOSProducts<T extends {
   if (!Array.isArray(activePromos) || activePromos.length === 0) return products;
 
   return products.map((p) => {
-    const promo = findActivePromotionForProduct(p.id, p.slug || p.sku, 'POS', activePromos);
+    const promo = findActivePromotionForProduct(p.id, p.slug, 'POS', activePromos, p.sku);
     if (!promo || !Array.isArray(p.variants)) return p;
 
     let productDiscountPercent: number | undefined;

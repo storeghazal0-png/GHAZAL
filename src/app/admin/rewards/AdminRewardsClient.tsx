@@ -130,8 +130,8 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
   const [formStackingBehavior, setFormStackingBehavior] = useState<StackingBehavior>('APPLY_HIGHEST_ONLY');
   const [formTotalLimit, setFormTotalLimit] = useState('');
   const [formPerCustomerLimit, setFormPerCustomerLimit] = useState('1');
-  const [formStartsAt, setFormStartsAt] = useState(() => new Date().toISOString().split('T')[0]);
-  const [formEndsAt, setFormEndsAt] = useState(() => new Date(Date.now() + 86400000 * 30).toISOString().split('T')[0]);
+  const [formStartsAt, setFormStartsAt] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const [formEndsAt, setFormEndsAt] = useState(() => new Date(Date.now() + 86400000 * 30).toLocaleDateString('en-CA'));
   const [formIsActive, setFormIsActive] = useState(true);
 
   // Gift Product Browser inside Modal
@@ -253,8 +253,8 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
     setFormStackingBehavior('APPLY_HIGHEST_ONLY');
     setFormTotalLimit('100');
     setFormPerCustomerLimit('1');
-    setFormStartsAt(new Date().toISOString().split('T')[0]);
-    setFormEndsAt(new Date(Date.now() + 86400000 * 30).toISOString().split('T')[0]);
+    setFormStartsAt(new Date().toLocaleDateString('en-CA'));
+    setFormEndsAt(new Date(Date.now() + 86400000 * 30).toLocaleDateString('en-CA'));
     setFormIsActive(true);
     setGiftPickerSearch('');
     setErrors({});
@@ -366,7 +366,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
         stackingBehavior: formStackingBehavior,
         totalUsageLimit,
         perCustomerLimit,
-        startsAt: formStartsAt ? new Date(formStartsAt).toISOString() : undefined,
+        startsAt: formStartsAt || undefined,
         endsAt: formEndsAt || undefined,
         isActive: formIsActive
       });

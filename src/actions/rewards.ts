@@ -8,6 +8,7 @@ import {
   buildPromotionsFromRewardRules,
   findActivePromotionForProduct,
   normalizeEndDate,
+  normalizeStartDate,
 } from '@/lib/promotions';
 import { loadActivePromotions } from '@/lib/promotions-server';
 import { invalidateLivePOSCatalog } from '@/actions/pos';
@@ -318,8 +319,9 @@ function computeRuleStatus(rule: RewardRule): { status: RuleStatus; reasonAr: st
     return { status: 'MANUALLY_PAUSED', reasonAr: 'متوقفة يدوياً من قبل إدارة المتجر' };
   }
   const now = Date.now();
-  if (rule.startsAt && new Date(rule.startsAt).getTime() > now) {
-    return { status: 'SCHEDULED', reasonAr: `مجدولة - يبدأ سريانها بتاريخ ${new Date(rule.startsAt).toLocaleDateString('ar-JO')}` };
+  const startDt = normalizeStartDate(rule.startsAt);
+  if (startDt && startDt.getTime() > now) {
+    return { status: 'SCHEDULED', reasonAr: `مجدولة - يبدأ سريانها بتاريخ ${startDt.toLocaleDateString('ar-JO')}` };
   }
   const endDt = normalizeEndDate(rule.endsAt);
   if (endDt && endDt.getTime() < now) {
@@ -378,7 +380,8 @@ export async function createOrUpdateRewardRuleAction(data: {
   const targetProductIds = data.targetProductIds || [];
   const targetProductsInfo = targetScope === 'SPECIFIC_PRODUCTS' ? await getCatalogProductsInfo(targetProductIds) : [];
 
-  const cleanStartsAt = data.startsAt ? new Date(data.startsAt).toISOString() : new Date().toISOString();
+  const normalizedStart = normalizeStartDate(data.startsAt);
+  const cleanStartsAt = normalizedStart ? normalizedStart.toISOString() : new Date().toISOString();
   const normalizedEnd = normalizeEndDate(data.endsAt);
   const cleanEndsAt = normalizedEnd ? normalizedEnd.toISOString() : undefined;
 
