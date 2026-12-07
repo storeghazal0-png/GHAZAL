@@ -558,7 +558,7 @@ export function POSCashierWorkspace({
         showToast(`✅ تمت مزامنة ${syncedCount} فواتير بنجاح مع السيرفر المركزي`);
       }
       if (remaining.length > 0 && syncedCount === 0) {
-        showToast(`⚠️ تعذر مزامنة الفواتير حالياً؛ بقيت ${remaining.length} فواتير محفوظة بأمان وستعاد المحاولة تلقائياً`);
+        showToast(`⚠️ تعذر مزامنة الفواتير حالياً؛ بقيت ${remaining.length} فواتير محفوظة بأمان. ستعاد المحاولة عند استعادة الاتصال، أو يمكنك مزامنتها يدوياً.`);
       }
     } catch (e) {
       console.error('Error syncing offline queue:', e);
