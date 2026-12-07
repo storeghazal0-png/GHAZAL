@@ -1205,7 +1205,8 @@ export function POSCashierWorkspace({
             ? it.colorName
             : (!isPlaceholder ? rawSize : undefined);
         const qty = Number(it.quantity || 1);
-        const unit = Number(it.unitPrice || 0);
+        // Offline-queued sales keep the cart's `price`; server sales return `unitPrice`.
+        const unit = Number(it.unitPrice ?? it.price ?? 0);
         return {
           name: String(it.name || ''),
           variantLabel: vLbl,

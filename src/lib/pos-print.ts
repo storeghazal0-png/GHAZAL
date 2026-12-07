@@ -232,7 +232,7 @@ export async function printReceiptUnified({
     const desktopItems = rawReceipt?.items
       ? rawReceipt.items.map((it) => {
           const qty = Number(it.quantity || 1);
-          const unitFils = Number(it.unitPrice ?? it.unitPriceFils ?? 0);
+          const unitFils = Number(it.unitPrice ?? it.unitPriceFils ?? (it as any).price ?? 0);
           return {
             name: String(it.name || ''),
             shade: it.shade ?? null,
