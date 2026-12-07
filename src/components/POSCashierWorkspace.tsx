@@ -518,15 +518,10 @@ export function POSCashierWorkspace({
         try {
           await updateOfflineSaleStatus(item.id, 'SYNCING');
 
-          // Strict 4s timeout per item to avoid hanging if network fluctuates
-          const timeoutPromise = new Promise<{ success: false; error: string }>((resolve) =>
-            setTimeout(() => resolve({ success: false, error: 'TIMEOUT' }), 4000)
-          );
-
-          const res: any = await Promise.race([
-            processPOSCheckout(item.payload),
-            timeoutPromise
-          ]);
+          // Keep the original idempotency key and wait for the server result.
+          // A client timeout cannot cancel a database transaction; retrying while
+          // it is running can make a persisted invoice appear stuck in the queue.
+          const res: any = await processPOSCheckout(item.payload);
 
           if (res && res.success) {
             syncedCount++;
@@ -2657,14 +2652,9 @@ export function POSCashierWorkspace({
     startTransition(async () => {
       try {
         // Allow enough time for PostgreSQL transaction & sequence allocation
-        const timeoutPromise = new Promise<{ success: false; error: string; isNetworkTimeout?: boolean }>((resolve) =>
-          setTimeout(() => resolve({ success: false, error: 'TIMEOUT', isNetworkTimeout: true }), 20000)
-        );
-
-        const res: any = await Promise.race([
-          processPOSCheckout(payload),
-          timeoutPromise
-        ]);
+        // Do not race checkout against a UI timer: the server action continues
+        // after a client-side timeout, so offline fallback could duplicate it.
+        const res: any = await processPOSCheckout(payload);
 
         if (res.success) {
           setIsOnline(true);
