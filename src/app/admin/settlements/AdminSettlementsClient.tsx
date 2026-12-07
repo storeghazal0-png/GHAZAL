@@ -76,6 +76,7 @@ import {
 } from 'lucide-react';
 import { formatJordanDateTime, getJordanNowFormatted } from '@/lib/date';
 import { getSaleDetailsForReceipt } from '@/actions/pos';
+import { ResetAccountsButton } from '@/components/ResetAccountsButton';
 
 interface Props {
   initialData: {
@@ -1032,6 +1033,53 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  const handleAccountsReset = () => {
+    setCourierBatches([]);
+    setPreparedOrders([]);
+    setData((prev) => ({
+      ...prev,
+      kpis: {
+        ...prev.kpis,
+        cashSalesTotalFils: 0,
+        onlineSalesTotalFils: 0,
+        deliveryReceivableFils: 0,
+        cashExpensesTotalFils: 0,
+        openVariancesFils: 0,
+      },
+      cashSales: [],
+      onlineOrders: [],
+      deliveryOrders: [],
+      preparedOrders: [],
+      courierBatches: [],
+      cashExpenses: [],
+      invoices: [],
+      cashDrawerSettlements: [],
+      bankSettlements: [],
+      purchaseInvoices: [],
+      operatingExpenses: [],
+      deliverySettlement: {
+        ...prev.deliverySettlement,
+        deliveredOrdersCount: 0,
+        returnedOrdersCount: 0,
+        totalCodFils: 0,
+        totalDeliveryFeesFils: 0,
+        netSettlementExpectedFils: 0,
+        remittedFils: 0,
+        remainingFils: 0,
+        remittances: [],
+      },
+      pnlReport: {
+        ...prev.pnlReport,
+        grossSalesFils: 0,
+        cogsFils: 0,
+        grossProfitFils: 0,
+        operatingExpensesFils: 0,
+        netOperatingProfitFils: 0,
+      },
+    }));
+    showToast('تم تصفير السجل المالي والحسابات بنجاح، وتم الحفاظ على المنتجات والإعدادات.');
+  };
+
   // Professional Print Handler
   const handlePrint = () => {
     const originalTitle = document.title;
@@ -1187,8 +1235,11 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
               </div>
             </div>
 
-            {/* Actions: Print Button */}
-            <div className="flex items-center gap-2">
+            {/* Actions: Reset Accounts & Print Button */}
+            <div className="flex items-center gap-2 flex-wrap">
+              {['ADMIN', 'SUPER ADMIN'].includes((currentUserRole || '').toUpperCase()) && (
+                <ResetAccountsButton onResetSuccess={handleAccountsReset} />
+              )}
               <button
                 type="button"
                 onClick={handlePrint}

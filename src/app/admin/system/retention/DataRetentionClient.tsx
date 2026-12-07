@@ -10,6 +10,7 @@ import {
   DataRetentionStatus, 
   executeDataRetentionCleanupAction 
 } from '@/actions/data-retention';
+import { ResetAccountsButton } from '@/components/ResetAccountsButton';
 
 interface Props {
   initialStatus: DataRetentionStatus;
@@ -90,7 +91,35 @@ export function DataRetentionClient({ initialStatus }: Props) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <ResetAccountsButton
+            onResetSuccess={(res) => {
+              setFeedback({ type: 'success', text: res.message });
+              setStatus(prev => ({
+                ...prev,
+                invoices: {
+                  ...prev.invoices,
+                  total: 0,
+                  olderThan90Days: 0,
+                  olderThan30Days: 0
+                },
+                systemLogs: {
+                  ...prev.systemLogs,
+                  auditLogsTotal: 0,
+                  auditLogsOlderThan90Days: 0,
+                  auditLogsPrunable: 0,
+                  rateLimitEventsTotal: 0,
+                  rateLimitEventsOlderThan90Days: 0,
+                  rateLimitEventsPrunable: 0,
+                  expiredSessionsTotal: 0
+                },
+                supabaseFreeTierSafety: {
+                  ...prev.supabaseFreeTierSafety,
+                  statusMessage: 'تم تصفير جميع السجلات والحسابات بنجاح مع الحفاظ الكامل على المنتجات والإعدادات.'
+                }
+              }));
+            }}
+          />
           <button
             type="button"
             onClick={handleRunCleanup}

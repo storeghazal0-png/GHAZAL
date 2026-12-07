@@ -391,3 +391,38 @@ export async function getLocalSalesHistory(): Promise<any[]> {
 
   return [];
 }
+
+/**
+ * Clears browser-cached offline POS sales history and pending sync queue
+ * while preserving the product catalog and terminal settings.
+ */
+export async function clearLocalPOSLedger(): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  try {
+    localStorage.removeItem('ghazal_pos_sales_history');
+  } catch {}
+
+  const db = await getPOSDatabase();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const storeNames = ['offline_queue', 'sales_history'].filter((name) =>
+        db.objectStoreNames.contains(name)
+      );
+      if (storeNames.length === 0) {
+        resolve();
+        return;
+      }
+      const tx = db.transaction(storeNames, 'readwrite');
+      for (const name of storeNames) {
+        tx.objectStore(name).clear();
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
