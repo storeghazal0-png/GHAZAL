@@ -308,6 +308,10 @@ export function POSCashierWorkspace({
   const [editingCustomProductId, setEditingCustomProductId] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [offlineQueueCount, setOfflineQueueCount] = useState<number>(0);
+  const offlineQueueCountRef = useRef<number>(0);
+  useEffect(() => {
+    offlineQueueCountRef.current = offlineQueueCount;
+  }, [offlineQueueCount]);
   const [offlineQueueList, setOfflineQueueList] = useState<OfflineSaleItem[]>([]);
   const [isOfflineQueueModalOpen, setIsOfflineQueueModalOpen] = useState<boolean>(false);
   const [printerDiagnostics, setPrinterDiagnostics] = useState<any>(null);
@@ -599,6 +603,11 @@ export function POSCashierWorkspace({
               }
               return true;
             });
+            // Safety net: even without an offline->online transition, retry any
+            // invoices still stuck in the local queue so none is left unsynced.
+            if (offlineQueueCountRef.current > 0) {
+              handleSyncOfflineQueue();
+            }
           }
         } else {
           if (isMounted) setIsOnline(false);
@@ -2709,10 +2718,23 @@ export function POSCashierWorkspace({
           }
         }
       } catch (err: any) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          setIsOnline(false);
+        const isBrowserOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+        const errMsg = String(err?.message || err?.name || err || '');
+        const looksLikeNetworkError =
+          err?.name === 'AbortError' ||
+          /fetch|network|connect|TIMEOUT|failed to fetch|NetworkError|ECONNRESET|ETIMEDOUT/i.test(errMsg);
+
+        if (isBrowserOffline || looksLikeNetworkError) {
+          // Genuine connectivity failure: safe to queue offline and retry sync later.
+          if (isBrowserOffline) setIsOnline(false);
+          await processLocallyAsOffline();
+        } else {
+          // A real server/application error (not connectivity). Surface it instead of
+          // silently queueing it offline — an invoice that can never sync would print
+          // a receipt for a sale that never reaches the real invoice record.
+          console.error('POS checkout failed with a non-network error:', err);
+          alert((err?.message && String(err.message)) || 'حدث خطأ أثناء إتمام العملية، لم يتم تسجيل الفاتورة. يرجى المحاولة مرة أخرى أو التواصل مع الدعم الفني.');
         }
-        await processLocallyAsOffline();
       } finally {
         isSubmittingCheckoutRef.current = false;
       }

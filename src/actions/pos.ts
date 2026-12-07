@@ -719,11 +719,30 @@ export async function processPOSCheckout(data: any): Promise<{
       };
     }
 
+    // Only genuine connectivity/DB-availability failures should be retried via the
+    // client's offline queue. A real application bug (bad data, a thrown exception,
+    // a constraint violation) must NOT be mislabeled as a network timeout: the client
+    // treats isNetworkTimeout as "safe to print and queue for later sync", and a sale
+    // that keeps failing for a non-network reason would then print a receipt while
+    // never actually being recorded, since every retry hits the same error again.
+    const prismaErrorCode = String((error as any)?.code || '');
+    const isGenuineConnectivityFailure =
+      // Prisma: can't reach DB server, DB timed out, or ran out of pooled connections
+      ['P1001', 'P1002', 'P1008', 'P1017', 'P2024'].includes(prismaErrorCode) ||
+      /ECONNREFUSED|ETIMEDOUT|ECONNRESET|connection.*(closed|terminated|timed out)|timed out.*connect|could not connect/i.test(msg);
+
+    if (isGenuineConnectivityFailure) {
+      return {
+        success: false,
+        isNetworkTimeout: true,
+        error: msg || 'تعذر حفظ الفاتورة في قاعدة البيانات حالياً'
+      } as any;
+    }
+
     return {
       success: false,
-      isNetworkTimeout: true,
-      error: msg || 'تعذر حفظ الفاتورة في قاعدة البيانات حالياً'
-    } as any;
+      error: msg || 'حدث خطأ غير متوقع أثناء حفظ الفاتورة. لم يتم تسجيلها، يرجى المحاولة مرة أخرى.'
+    };
   } finally {
     if (variantIds) {
       for (const id of variantIds) {
