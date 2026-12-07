@@ -15,6 +15,7 @@ import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
 import { formatJordanDate, formatJordanDateTime } from '@/lib/date';
 import { applyPromotionToPrice, applyPromotionsToPOSProducts, findActivePromotionForProduct } from '@/lib/promotions';
 import { loadActivePromotions } from '@/lib/promotions-server';
+import { getLastAccountingResetAt } from '@/lib/accounting-reset';
 
 // Global mutex map to serialize concurrent checkout execution per product variant
 const checkoutMutexes = new Map<string, Promise<void>>();
@@ -2419,7 +2420,7 @@ export async function getPOSSalesHistory(filters?: {
       };
     }
 
-    const [sales, employees] = await Promise.all([
+    const [sales, employees, lastAccountingResetAt] = await Promise.all([
       prisma.sale.findMany({
         where,
         take,
@@ -2434,7 +2435,8 @@ export async function getPOSSalesHistory(filters?: {
       prisma.employee.findMany({
         select: { id: true, name: true },
         orderBy: { name: 'asc' }
-      })
+      }),
+      getLastAccountingResetAt()
     ]);
 
     const mappedSales = sales.map(s => {
@@ -2494,7 +2496,8 @@ export async function getPOSSalesHistory(filters?: {
     return {
       success: true as const,
       sales: finalSales,
-      employees: finalEmployees
+      employees: finalEmployees,
+      lastAccountingResetAt
     };
   } catch (err: any) {
     console.warn('Prisma getPOSSalesHistory fallback active:', err);

@@ -113,6 +113,7 @@ const {
       category: { count: vi.fn(async () => 18) },
       brand: { count: vi.fn(async () => 36) },
       employee: { count: vi.fn(async () => 3) },
+      siteSettings: txClient.siteSettings,
       __tx: txClient,
     },
   };
@@ -130,7 +131,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { resetAllAccountsAction } from '../accounting-reset';
-import { ACCOUNTING_RESET_CONFIRMATION_PHRASE } from '@/lib/accounting-reset';
+import { ACCOUNTING_RESET_CONFIRMATION_PHRASE, getLastAccountingResetAt } from '@/lib/accounting-reset';
 
 describe('resetAllAccountsAction & performAccountingReset', () => {
   beforeEach(() => {
@@ -203,5 +204,28 @@ describe('resetAllAccountsAction & performAccountingReset', () => {
     );
     expect(mockRevalidatePath).toHaveBeenCalledWith('/admin/settlements');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/admin/system/retention');
+  });
+
+  it('empties the in-memory POS sales/credit/returns logs merged into the cashier invoice log', async () => {
+    const salesLog = [{ reference: 'POS-OLD-1' }];
+    (globalThis as any).__ghazal_pos_sales_log = salesLog;
+    (globalThis as any).__ghazal_credit_sales = [{ id: 'c1' }];
+    (globalThis as any).__ghazal_pos_returns_log = [{ id: 'r1' }];
+
+    const res = await resetAllAccountsAction(ACCOUNTING_RESET_CONFIRMATION_PHRASE);
+
+    expect(res.success).toBe(true);
+    expect((globalThis as any).__ghazal_pos_sales_log).toBe(salesLog);
+    expect(salesLog).toEqual([]);
+    expect((globalThis as any).__ghazal_credit_sales).toEqual([]);
+    expect((globalThis as any).__ghazal_pos_returns_log).toEqual([]);
+  });
+
+  it('exposes the reset time so cashier devices can sync their local invoice caches', async () => {
+    expect(await getLastAccountingResetAt()).toBeNull();
+
+    const res = await resetAllAccountsAction(ACCOUNTING_RESET_CONFIRMATION_PHRASE);
+
+    expect(await getLastAccountingResetAt()).toBe(res.timestamp);
   });
 });

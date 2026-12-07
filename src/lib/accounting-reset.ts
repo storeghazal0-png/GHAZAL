@@ -2,6 +2,20 @@ import { prisma } from './db';
 
 export const ACCOUNTING_RESET_CONFIRMATION_PHRASE = 'تصفير الحسابات';
 
+export const LAST_ACCOUNTING_RESET_KEY = 'last_accounting_reset';
+
+/** ISO time of the most recent accounting reset, or null if none / unreadable. */
+export async function getLastAccountingResetAt(): Promise<string | null> {
+  try {
+    const row = await prisma.siteSettings.findUnique({ where: { key: LAST_ACCOUNTING_RESET_KEY } });
+    if (!row?.value) return null;
+    const executedAt = JSON.parse(row.value)?.executedAt;
+    return typeof executedAt === 'string' && !isNaN(Date.parse(executedAt)) ? executedAt : null;
+  } catch {
+    return null;
+  }
+}
+
 export const ACCOUNTING_RESET_SETTING_KEYS = [
   'ghazal_courier_batches',
   'ghazal_operating_expenses',
@@ -65,6 +79,13 @@ function clearInMemoryAccountingCaches(): void {
   }
   if (Array.isArray(g.__ghazal_resilient_expenses)) {
     g.__ghazal_resilient_expenses.length = 0;
+  }
+  // POS in-memory sale/credit/return logs are merged into the cashier's invoice
+  // log by getPOSSalesHistory, so they must be emptied too.
+  for (const key of ['__ghazal_pos_sales_log', '__ghazal_credit_sales', '__ghazal_pos_returns_log']) {
+    if (Array.isArray(g[key])) {
+      g[key].length = 0;
+    }
   }
   if (Array.isArray(g.__ghazal_demo_orders)) {
     g.__ghazal_demo_orders.length = 0;
@@ -195,9 +216,9 @@ export async function performAccountingReset(options: {
         triggeredByName: options.triggeredByName || 'ADMIN',
       };
       await tx.siteSettings.upsert({
-        where: { key: 'last_accounting_reset' },
+        where: { key: LAST_ACCOUNTING_RESET_KEY },
         update: { value: JSON.stringify(resetRecord) },
-        create: { key: 'last_accounting_reset', value: JSON.stringify(resetRecord) },
+        create: { key: LAST_ACCOUNTING_RESET_KEY, value: JSON.stringify(resetRecord) },
       });
 
       return {

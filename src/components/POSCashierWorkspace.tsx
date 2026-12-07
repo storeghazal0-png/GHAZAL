@@ -17,8 +17,9 @@ import {
   removeOfflineSale, 
   updateOfflineSaleStatus, 
   addSaleToLocalHistory, 
-  getLocalSalesHistory, 
-  OfflineSaleItem 
+  getLocalSalesHistory,
+  applyAccountingResetToLocalLedger,
+  OfflineSaleItem
 } from '@/lib/pos-offline-db';
 import { BarcodeSvg } from '@/components/BarcodeSvg';
 import { sanitizePriceInput } from '@/lib/money';
@@ -571,6 +572,26 @@ export function POSCashierWorkspace({
     }
   }, [isSyncingOffline]);
 
+  // Mirror an admin "reset records & accounts" onto this device: drop cached
+  // invoices and pending offline sales from before the reset (newer ones are kept).
+  const applyServerAccountingReset = async (resetAt?: string | null) => {
+    const removed = await applyAccountingResetToLocalLedger(resetAt);
+    if (removed === null || !resetAt) return;
+    const cutoff = Date.parse(resetAt);
+    setSalesHistoryList((prev) =>
+      prev.filter((s) => {
+        const t = Date.parse(s?.createdAt || '');
+        return isNaN(t) || t > cutoff;
+      })
+    );
+    const queue = await getOfflineQueue().catch(() => []);
+    setOfflineQueueCount(queue.length);
+    setOfflineQueueList(queue);
+    if (removed > 0) {
+      showToast('🧹 تم تصفير السجل والحسابات من الإدارة — تم إفراغ فواتير سجل الكاش السابقة على هذا الجهاز');
+    }
+  };
+
   // Dual-Layer Online / Offline Connectivity Sentinel with Active Heartbeat Ping
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -595,6 +616,10 @@ export function POSCashierWorkspace({
         clearTimeout(timeoutId);
 
         if (res.ok) {
+          // Apply any admin reset before syncing, so pre-reset offline sales
+          // are never re-uploaded into the freshly cleared records.
+          const body: any = await res.json().catch(() => null);
+          await applyServerAccountingReset(body?.lastAccountingResetAt);
           if (isMounted) {
             setIsOnline((prev) => {
               if (!prev) {
@@ -2044,13 +2069,19 @@ export function POSCashierWorkspace({
       const paymentMethod = overrideFilters?.paymentMethod !== undefined ? overrideFilters.paymentMethod : salesHistoryFilterMethod;
       const search = overrideFilters?.search !== undefined ? overrideFilters.search : salesHistoryFilterSearch;
 
-      const [res, idbHistory, offlineQueue] = await Promise.all([
-        getPOSSalesHistory({
-          date: date || undefined,
-          employeeId: employeeId !== 'ALL' ? employeeId : undefined,
-          paymentMethod: paymentMethod !== 'ALL' ? paymentMethod : undefined,
-          search: search.trim() || undefined
-        }).catch(() => ({ success: false, sales: [], employees: [] })),
+      const res: any = await getPOSSalesHistory({
+        date: date || undefined,
+        employeeId: employeeId !== 'ALL' ? employeeId : undefined,
+        paymentMethod: paymentMethod !== 'ALL' ? paymentMethod : undefined,
+        search: search.trim() || undefined
+      }).catch(() => ({ success: false, sales: [], employees: [] }));
+
+      // Clear locally cached pre-reset invoices before reading the local caches.
+      const resetAt: string | null = res?.lastAccountingResetAt || null;
+      await applyServerAccountingReset(resetAt);
+      const resetCutoff = resetAt ? Date.parse(resetAt) : NaN;
+
+      const [idbHistory, offlineQueue] = await Promise.all([
         getLocalSalesHistory().catch(() => []),
         getOfflineQueue().catch(() => []),
       ]);
@@ -2082,6 +2113,12 @@ export function POSCashierWorkspace({
       }));
 
       let localSales = [...queueSales, ...(Array.isArray(idbHistory) ? idbHistory : []), ...lsSales];
+      if (!isNaN(resetCutoff)) {
+        localSales = localSales.filter((s: any) => {
+          const t = Date.parse(s?.createdAt || '');
+          return isNaN(t) || t > resetCutoff;
+        });
+      }
       if (date) {
         localSales = localSales.filter((s: any) => {
           const jordanDay = formatJordanDate(s.createdAt);

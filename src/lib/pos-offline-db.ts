@@ -401,6 +401,7 @@ export async function clearLocalPOSLedger(): Promise<void> {
 
   try {
     localStorage.removeItem('ghazal_pos_sales_history');
+    localStorage.removeItem('ghazal_pos_offline_queue');
   } catch {}
 
   const db = await getPOSDatabase();
@@ -425,4 +426,77 @@ export async function clearLocalPOSLedger(): Promise<void> {
       resolve();
     }
   });
+}
+
+const LAST_RESET_APPLIED_KEY = 'ghazal_pos_last_reset_applied';
+
+function isOnOrBefore(createdAt: unknown, cutoffMs: number): boolean {
+  const t = Date.parse(String(createdAt ?? ''));
+  return !isNaN(t) && t <= cutoffMs;
+}
+
+/**
+ * Applies an admin accounting reset to this device: removes cached invoices and
+ * pending offline sales created on or before `resetAtIso`, keeping anything newer.
+ * Runs once per reset timestamp. Returns the number of removed records, or null
+ * when there is nothing new to apply (no reset, or this reset was already applied).
+ */
+export async function applyAccountingResetToLocalLedger(resetAtIso: string | null | undefined): Promise<number | null> {
+  if (typeof window === 'undefined' || !resetAtIso) return null;
+  const cutoffMs = Date.parse(resetAtIso);
+  if (isNaN(cutoffMs)) return null;
+
+  try {
+    if (localStorage.getItem(LAST_RESET_APPLIED_KEY) === resetAtIso) return null;
+  } catch {}
+
+  let removed = 0;
+
+  for (const lsKey of ['ghazal_pos_sales_history', 'ghazal_pos_offline_queue']) {
+    try {
+      const stored = JSON.parse(localStorage.getItem(lsKey) || '[]');
+      if (Array.isArray(stored)) {
+        const kept = stored.filter((s: any) => !isOnOrBefore(s?.createdAt, cutoffMs));
+        removed += stored.length - kept.length;
+        localStorage.setItem(lsKey, JSON.stringify(kept));
+      }
+    } catch {}
+  }
+
+  const db = await getPOSDatabase();
+  if (db) {
+    const storeNames = ['offline_queue', 'sales_history'].filter((name) =>
+      db.objectStoreNames.contains(name)
+    );
+    if (storeNames.length > 0) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction(storeNames, 'readwrite');
+          for (const name of storeNames) {
+            const cursorReq = tx.objectStore(name).openCursor();
+            cursorReq.onsuccess = () => {
+              const cursor = cursorReq.result;
+              if (!cursor) return;
+              if (isOnOrBefore(cursor.value?.createdAt, cutoffMs)) {
+                cursor.delete();
+                removed++;
+              }
+              cursor.continue();
+            };
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+  }
+
+  try {
+    localStorage.setItem(LAST_RESET_APPLIED_KEY, resetAtIso);
+  } catch {}
+
+  return removed;
 }
