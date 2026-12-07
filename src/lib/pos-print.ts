@@ -201,10 +201,21 @@ export async function printReceiptUnified({
 
   const electronAPI = typeof window !== 'undefined' ? (window as any).electronAPI : undefined;
 
-  // 1. Inside installed Desktop EXE: ALWAYS route through electronAPI.printReceipt
-  //    so prints go directly to the Windows thermal printer (XP-80C / default)
-  //    instead of getting swallowed by a hidden browser iframe.
-  if (electronAPI?.printReceipt) {
+  // "web-print" (Unified Web Print) must always render through the same hidden-iframe
+  // + window.print() path used by the live preview, matching it 1:1 — even inside the
+  // installed Desktop EXE. Routing it through electronAPI.printReceipt instead (as a
+  // forced 'windows-silent') sends it through a brand-new, isolated Electron print
+  // window with different default page/margin handling, producing a different shape
+  // than the preview. Only the EXE-specific engines actually need electronAPI.
+  const isExeSpecificEngine =
+    settings.printEngine === 'windows-normal' ||
+    settings.printEngine === 'windows-silent' ||
+    settings.printEngine === 'escpos';
+
+  // 1. Installed Desktop EXE engines: route through electronAPI.printReceipt so prints
+  //    go directly to the Windows thermal printer (XP-80C / default) instead of
+  //    getting swallowed by a hidden browser iframe.
+  if (electronAPI?.printReceipt && isExeSpecificEngine) {
     const offlineReadySettings = await resolveLogoForOfflinePrint(settings);
     const rendered = renderReceiptHtmlDocument(offlineReadySettings, renderData, {
       assetBaseUrl,
@@ -215,10 +226,8 @@ export async function printReceiptUnified({
       offlineReadySettings.printerName
     );
 
-    const effectiveEngine =
-      offlineReadySettings.printEngine === 'web-print'
-        ? 'windows-silent'
-        : offlineReadySettings.printEngine;
+    // isExeSpecificEngine guarantees this is one of the engines the EXE understands.
+    const effectiveEngine = offlineReadySettings.printEngine;
 
     const desktopItems = rawReceipt?.items
       ? rawReceipt.items.map((it) => {

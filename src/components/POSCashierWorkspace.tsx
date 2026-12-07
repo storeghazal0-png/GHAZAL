@@ -7,7 +7,7 @@ import {
   Printer, Receipt, RefreshCw, Undo2, Users, Calendar, Phone, CreditCard, Wallet, 
   Banknote, FileText, Check, AlertCircle, Clock, Settings, Keyboard, Volume2, VolumeX,
   Maximize2, Minimize2, Edit3, Save, RotateCcw, Eye, Filter, Wifi, WifiOff,
-  CheckCheck, RefreshCcw, HardDrive, ShieldCheck, Layers, Truck
+  CheckCheck, RefreshCcw, HardDrive, ShieldCheck, Layers, Truck, AlertTriangle
 } from 'lucide-react';
 import { 
   storeCatalogOffline, 
@@ -4170,6 +4170,20 @@ export function POSCashierWorkspace({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Warn when not running inside the installed Desktop EXE: printing then goes through
+                the browser's own print dialog instead of the direct silent thermal driver call,
+                and the printed shape will NOT match this preview. */}
+            {desktopVersion === 'web' && (
+              <div className="w-full mb-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <span>
+                  أنت تعمل حالياً من متصفح عادي وليس من برنامج الكاشير المثبت (GHAZAL POS Desktop EXE).
+                  الطباعة ستتم عبر نافذة طباعة المتصفح العادية ولن تطابق هذه المعاينة بالشكل.
+                  لطباعة مطابقة 100% افتح برنامج الكاشير المثبت على جهاز نقطة البيع.
+                </span>
+              </div>
+            )}
 
             {/* Visual 80mm/58mm Thermal Receipt Preview (Unified 1:1 Renderer) */}
             <div id="thermal-receipt-printable" className="w-full flex justify-center">

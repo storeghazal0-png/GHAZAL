@@ -52,7 +52,7 @@ describe('POS Receipt Rendering & Electron Print Routing', () => {
     expect(resolved).toBe('XPrinter POS-80 Series');
   });
 
-  it('routes web-print through electronAPI.printReceipt inside Desktop EXE instead of hidden iframe', async () => {
+  it('keeps web-print on the hidden-iframe path even inside Desktop EXE, matching the live preview 1:1', async () => {
     const printReceipt = vi.fn(async () => ({ success: true }));
     const getPrinters = vi.fn(async () => [{ name: 'XP-80C', isDefault: true }]);
     (window as any).electronAPI = { printReceipt, getPrinters };
@@ -61,6 +61,24 @@ describe('POS Receipt Rendering & Electron Print Routing', () => {
 
     const result = await printReceiptUnified({
       settings: normalizePrintingSettings({ printEngine: 'web-print', printerName: 'XP-80C' }),
+      renderData: RECEIPT_TEST_SCENARIOS[0].data,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.usedDesktop).toBe(false);
+    expect(printReceipt).not.toHaveBeenCalled();
+    expect(printReceiptHtmlDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes EXE-specific engines (windows-silent) through electronAPI.printReceipt', async () => {
+    const printReceipt = vi.fn(async () => ({ success: true }));
+    const getPrinters = vi.fn(async () => [{ name: 'XP-80C', isDefault: true }]);
+    (window as any).electronAPI = { printReceipt, getPrinters };
+
+    const { printReceiptHtmlDocument } = await import('@/components/UnifiedReceiptPreview');
+
+    const result = await printReceiptUnified({
+      settings: normalizePrintingSettings({ printEngine: 'windows-silent', printerName: 'XP-80C' }),
       renderData: RECEIPT_TEST_SCENARIOS[0].data,
     });
 
@@ -82,7 +100,7 @@ describe('POS Receipt Rendering & Electron Print Routing', () => {
     };
 
     const retryOk = await printReceiptUnified({
-      settings: normalizePrintingSettings({ printEngine: 'web-print' }),
+      settings: normalizePrintingSettings({ printEngine: 'windows-silent' }),
       renderData: RECEIPT_TEST_SCENARIOS[0].data,
     });
 
