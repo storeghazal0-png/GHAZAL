@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { getCurrentSession, getOrCreateResilientCashierSession } from './auth';
 import { redirect } from 'next/navigation';
 import { prisma } from './db';
@@ -96,27 +97,33 @@ export async function requirePermission(action: string) {
   throw new Error(`Unauthorized Access: ${roleName || 'User'} does not have permission for [${action}]`);
 }
 
-export async function getEmployeePermissions(employeeId: string): Promise<string[]> {
+export const getEmployeePermissions = cache(async function getEmployeePermissions(employeeId: string): Promise<string[]> {
   try {
     const employee = await prisma.employee.findUnique({
       where: { id: employeeId },
-      select: { roleId: true }
+      select: {
+        role: {
+          select: {
+            permissions: {
+              select: { permission: { select: { action: true } } }
+            }
+          }
+        },
+        permissions: {
+          select: {
+            effect: true,
+            expiresAt: true,
+            permission: { select: { action: true } }
+          }
+        }
+      }
     });
 
-    const rolePermissions = employee?.roleId ? await prisma.role.findUnique({
-      where: { id: employee.roleId },
-      include: { permissions: { include: { permission: true } } }
-    }) : null;
-
-    let allowed = new Set<string>(
-      rolePermissions?.permissions.map(p => p.permission.action) || []
+    const allowed = new Set<string>(
+      employee?.role?.permissions.map(p => p.permission.action) || []
     );
 
-    const overrides = await prisma.employeePermission.findMany({
-      where: { employeeId },
-      include: { permission: true }
-    });
-
+    const overrides = employee?.permissions || [];
     const now = new Date();
 
     // Apply explicit DENY overrides
@@ -148,4 +155,4 @@ export async function getEmployeePermissions(employeeId: string): Promise<string
     'manage:reports',
     'manage:deliveries'
   ];
-}
+});

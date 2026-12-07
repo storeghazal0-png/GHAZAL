@@ -77,8 +77,10 @@ export function UnifiedReceiptPreview({
 
   return (
     <div className={`flex flex-col items-center w-full ${className}`}>
-      {/* Ensure selected Arabic web fonts are loaded for both live preview and print */}
-      <link rel="stylesheet" href={GOOGLE_FONTS_STYLESHEET_URL} />
+      {/* Ensure selected Arabic web fonts are loaded when a web font is chosen */}
+      {rendered.diagnostics.usesWebFont && (
+        <link rel="stylesheet" href={GOOGLE_FONTS_STYLESHEET_URL} />
+      )}
 
       {showPaperGuide && (
         <div className="mb-2 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-zinc-600">
@@ -145,11 +147,11 @@ export async function printReceiptHtmlDocument(documentHtml: string): Promise<bo
       const iframe = document.createElement('iframe');
       iframe.id = 'ghazal-unified-print-iframe';
       iframe.style.position = 'fixed';
-      iframe.style.right = '0';
-      iframe.style.bottom = '0';
-      iframe.style.width = '1px';
-      iframe.style.height = '1px';
-      iframe.style.opacity = '0';
+      iframe.style.left = '-9999px';
+      iframe.style.top = '0';
+      iframe.style.width = '320px';
+      iframe.style.height = '600px';
+      iframe.style.visibility = 'hidden';
       iframe.style.pointerEvents = 'none';
       iframe.style.border = '0';
       document.body.appendChild(iframe);

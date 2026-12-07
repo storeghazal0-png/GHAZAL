@@ -12,7 +12,7 @@ import { generateJoFotaraTLVQR } from '@/lib/jofotara';
 import { revalidatePath } from 'next/cache';
 import { recordPOSSaleGoodsMovements } from '@/actions/settlements';
 import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
-import { formatJordanDateTime } from '@/lib/date';
+import { formatJordanDate, formatJordanDateTime } from '@/lib/date';
 import { applyPromotionToPrice, applyPromotionsToPOSProducts, findActivePromotionForProduct } from '@/lib/promotions';
 import { loadActivePromotions } from '@/lib/promotions-server';
 
@@ -174,9 +174,12 @@ export async function processPOSCheckout(data: any): Promise<{
     ipAddress = headersList.get('x-forwarded-for') || '127.0.0.1';
   } catch {}
   
-  if (!(await checkRateLimit(`pos_checkout_${ipAddress}`, 'pos_checkout', 20, 60))) {
+  if (!(await checkRateLimit(`pos_checkout_${ipAddress}`, 'pos_checkout', 300, 60))) {
     return { success: false, error: 'تم تجاوز الحد المسموح من الطلبات، يرجى المحاولة بعد دقيقة.' };
   }
+
+  const session = await requirePermission('pos:access');
+  const employeeId = session.employeeId;
 
   // 1. Synchronously acquire/register idempotency lock to block race conditions
   let resolveMutex: (() => void) | null = null;
@@ -196,9 +199,6 @@ export async function processPOSCheckout(data: any): Promise<{
   const variantIds = items ? items.map((it: any) => it.variantId).filter(Boolean).sort() : [];
 
   try {
-    const session = await requirePermission('pos:access');
-    const employeeId = session.employeeId;
-
     if (idempotencyKey) {
       const existingResilient = resilientSalesLog.find(s => s.idempotencyKey === idempotencyKey);
       if (existingResilient) {
@@ -207,34 +207,25 @@ export async function processPOSCheckout(data: any): Promise<{
 
       try {
         const existingSale = await prisma.sale.findUnique({
-          where: { idempotencyKey }
+          where: { idempotencyKey },
+          include: { invoice: true }
         });
         if (existingSale) {
           return {
             success: true,
             saleId: existingSale.id,
             reference: existingSale.reference,
+            invoiceNumber: existingSale.invoice?.number || existingSale.reference,
             total: existingSale.total
           };
         }
       } catch (e) {
-        // Prisma offline
+        // Prisma lookup skipped; transaction will enforce idempotencyKey uniqueness
       }
     }
 
     if (!items || items.length === 0) {
       return { success: false, error: 'السلة فارغة' };
-    }
-
-    // Per user requirement: Shifts are deprecated; sales are registered directly under each cashier/employee account
-    let isShiftRequired = false;
-    let activeShift = null;
-    try {
-      activeShift = await prisma.shift.findFirst({
-        where: { employeeId, status: 'OPEN' }
-      });
-    } catch (e) {
-      activeShift = null;
     }
 
     // Acquire locks for all items in the cart to serialize execution
@@ -264,80 +255,97 @@ export async function processPOSCheckout(data: any): Promise<{
       '200ml': 25000
     };
 
-    try {
-      const settings = await prisma.siteSettings.findUnique({
-        where: { key: 'global_size_prices' }
-      });
-      if (settings) {
-        globalPrices = JSON.parse(settings.value);
-      }
-    } catch (e) {}
-
-    // Authoritative resolution of Employee UUID to guarantee Foreign Key integrity
+    // Authoritative resolution of Employee UUID and pre-transaction lookups in parallel
     let effectiveEmployeeId = employeeId;
     sellerNameSnapshot = session?.employee?.name || 'كاشير الفرع الرئيسي';
     let sellerEmailSnapshot = session?.employee?.email || 'cashier@ghazal.jo';
     let sellerRoleSnapshot = session?.employee?.role?.name || 'CASHIER';
     let sellerEmployeeCodeSnapshot: string | null = 'CSH-01';
+    let employeeVerifiedInDb = false;
 
-    try {
-      let cashier = null;
-      if (effectiveEmployeeId && !effectiveEmployeeId.startsWith('emp-')) {
-        cashier = await prisma.employee.findUnique({
-          where: { id: effectiveEmployeeId },
-          include: { role: true }
-        });
-      }
-      if (!cashier) {
-        cashier = await prisma.employee.findFirst({
-          where: { OR: [{ role: { name: 'CASHIER' } }, { email: 'cashier@ghazal.jo' }] },
-          include: { role: true }
-        }) || await prisma.employee.findFirst({ include: { role: true } });
-      }
-      if (cashier) {
-        effectiveEmployeeId = cashier.id;
-        sellerNameSnapshot = cashier.name || sellerNameSnapshot;
-        sellerEmailSnapshot = cashier.email || sellerEmailSnapshot;
-        sellerRoleSnapshot = cashier.role?.name || sellerRoleSnapshot;
-        sellerEmployeeCodeSnapshot = (cashier as any).code || null;
-      }
-    } catch (e) {}
+    const [activeShift, globalPriceSettings, resolvedCashier, pricingSettings, activePosPromos] = await Promise.all([
+      prisma.shift.findFirst({ where: { employeeId, status: 'OPEN' } }).catch(() => null),
+      prisma.siteSettings.findUnique({ where: { key: 'global_size_prices' } }).catch(() => null),
+      (async () => {
+        try {
+          let cashier = null;
+          if (effectiveEmployeeId && !effectiveEmployeeId.startsWith('emp-')) {
+            cashier = await prisma.employee.findUnique({
+              where: { id: effectiveEmployeeId },
+              include: { role: true }
+            });
+          }
+          if (!cashier) {
+            cashier = await prisma.employee.findFirst({
+              where: { OR: [{ role: { name: 'CASHIER' } }, { email: 'cashier@ghazal.jo' }] },
+              include: { role: true }
+            }) || await prisma.employee.findFirst({ include: { role: true } });
+          }
+          return cashier;
+        } catch {
+          return null;
+        }
+      })(),
+      prisma.globalPricingSettings.findUnique({ where: { id: '1' } }).catch(() => null),
+      loadActivePromotions('POS')
+    ]);
 
-    const activePosPromos = await loadActivePromotions('POS');
+    if (globalPriceSettings?.value) {
+      try {
+        globalPrices = JSON.parse(globalPriceSettings.value);
+      } catch {}
+    }
+
+    if (resolvedCashier) {
+      employeeVerifiedInDb = true;
+      effectiveEmployeeId = resolvedCashier.id;
+      sellerNameSnapshot = resolvedCashier.name || sellerNameSnapshot;
+      sellerEmailSnapshot = resolvedCashier.email || sellerEmailSnapshot;
+      sellerRoleSnapshot = resolvedCashier.role?.name || sellerRoleSnapshot;
+      sellerEmployeeCodeSnapshot = (resolvedCashier as any).code || null;
+    }
 
     const saleResult = await prisma.$transaction(async (tx) => {
       let subtotal = 0;
       const saleItemsData = [];
 
+      // Batch-fetch all variants in a single query instead of N sequential lookups
+      const itemSkus = Array.from(new Set(items.map((it: any) => it.sku).filter(Boolean))) as string[];
+      const orConditions: any[] = [];
+      if (variantIds.length > 0) orConditions.push({ id: { in: variantIds } });
+      if (itemSkus.length > 0) {
+        orConditions.push({ sku: { in: itemSkus }, isActive: true });
+        orConditions.push({ barcode: { in: itemSkus }, isActive: true });
+      }
+
+      const matchedVariants = orConditions.length > 0
+        ? await tx.productVariant.findMany({
+            where: { OR: orConditions },
+            include: { product: true }
+          })
+        : [];
+
+      const variantById = new Map<string, any>();
+      const variantBySkuOrBarcode = new Map<string, any>();
+      for (const v of matchedVariants) {
+        variantById.set(v.id, v);
+        if (v.isActive) {
+          if (v.sku) variantBySkuOrBarcode.set(v.sku, v);
+          if (v.barcode) variantBySkuOrBarcode.set(v.barcode, v);
+        }
+      }
+
+      let fallbackActiveVariantId: string | null | undefined = undefined;
+
       for (const item of items) {
         const { variantId, quantity } = item;
-        
-        // 1. Authoritative reload of the variant and its parent product from db
-        let variant: any = null;
-        try {
-          variant = await tx.productVariant.findUnique({
-            where: { id: variantId },
-            include: { product: true }
-          });
-        } catch (e) {}
 
-        // 2. If not found by ID, try finding by SKU or barcode in DB
+        let variant: any = variantById.get(variantId) || null;
         if (!variant && item.sku) {
-          try {
-            variant = await tx.productVariant.findFirst({
-              where: {
-                OR: [
-                  { sku: item.sku },
-                  { barcode: item.sku }
-                ],
-                isActive: true
-              },
-              include: { product: true }
-            });
-          } catch (e) {}
+          variant = variantBySkuOrBarcode.get(item.sku) || null;
         }
 
-        // 3. Fallback variant if needed to satisfy foreign key relation
+        // 3. Fallback variant if needed to satisfy foreign key relation for quick/custom sales
         let effectiveVariantId = variant?.id;
         let variantName = variant?.product?.nameAr || item.name || 'مستحضرات غزل';
         // A scent/shade is the useful receipt label. Never print the imported
@@ -367,12 +375,15 @@ export async function processPOSCheckout(data: any): Promise<{
         }
 
         if (!effectiveVariantId) {
-          // Find any active variant in the database to satisfy FK constraint for quick/custom sales
-          const anyVariant = await tx.productVariant.findFirst({
-            where: { isActive: true }
-          });
-          if (anyVariant) {
-            effectiveVariantId = anyVariant.id;
+          if (fallbackActiveVariantId === undefined) {
+            const anyVariant = await tx.productVariant.findFirst({
+              where: { isActive: true },
+              select: { id: true }
+            });
+            fallbackActiveVariantId = anyVariant?.id || null;
+          }
+          if (fallbackActiveVariantId) {
+            effectiveVariantId = fallbackActiveVariantId;
           } else {
             throw new Error(`المنتج غير متوفر (SKU: ${item.sku})`);
           }
@@ -404,8 +415,8 @@ export async function processPOSCheckout(data: any): Promise<{
         });
       }
 
-      // Check global pricing settings for tax rate
-      const settings = await tx.globalPricingSettings.findUnique({ where: { id: '1' } });
+      // Check global pricing settings for tax rate (preloaded before transaction)
+      const settings = pricingSettings;
       const taxEnabled = settings?.taxEnabled ?? false;
       const taxRate = settings?.taxRate ?? 0.0;
       const pricesIncludeTax = settings?.pricesIncludeTax ?? true;
@@ -587,25 +598,19 @@ export async function processPOSCheckout(data: any): Promise<{
         }
       });
 
-      // Atomically record InventoryMovement and decrement stock for sold items
-      if (effectiveEmployeeId) {
-        for (const it of saleItemsData) {
-          try {
-            await tx.inventoryMovement.create({
-              data: {
-                sku: it.sku,
-                type: 'SALE',
-                quantity: -it.quantity,
-                quantityBefore: 0,
-                quantityAfter: 0,
-                employeeId: effectiveEmployeeId,
-                reference: sale.reference
-              }
-            });
-          } catch (invErr) {
-            // Non-blocking if table constraints or mock state differ
-          }
-        }
+      // Atomically record InventoryMovement in a single batch when employee exists in DB
+      if (employeeVerifiedInDb && effectiveEmployeeId && saleItemsData.length > 0) {
+        await tx.inventoryMovement.createMany({
+          data: saleItemsData.map((it) => ({
+            sku: it.sku,
+            type: 'SALE',
+            quantity: -it.quantity,
+            quantityBefore: 0,
+            quantityAfter: 0,
+            employeeId: effectiveEmployeeId,
+            reference: sale.reference
+          }))
+        });
       }
 
       return {
@@ -630,7 +635,7 @@ export async function processPOSCheckout(data: any): Promise<{
         changeDue: paymentMethod === 'CASH' ? changeDue : 0,
         createdAt: new Date().toISOString()
       };
-    });
+    }, { maxWait: 10000, timeout: 25000 });
 
     resilientSalesLog.unshift(saleResult);
     if (data.paymentMethod === 'CREDIT' || paymentMethod === 'CREDIT') {
@@ -694,117 +699,31 @@ export async function processPOSCheckout(data: any): Promise<{
     return saleResult;
 
   } catch (error: any) {
-    console.warn('Prisma checkout transaction failed or offline, generating resilient POS receipt:', error);
-
-    // If an in-memory sale with this idempotencyKey was already generated, return it to prevent duplicates
-    if (idempotencyKey) {
-      const existingFallback = resilientSalesLog.find(s => s.idempotencyKey === idempotencyKey);
-      if (existingFallback) {
-        return existingFallback;
-      }
+    if (error?.digest?.startsWith?.('NEXT_REDIRECT') || error?.digest?.startsWith?.('NEXT_NOT_FOUND')) {
+      throw error;
     }
 
-    const fallbackRef = `POS-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const fallbackInv = `INV-${Date.now()}`;
-    const fallbackSubtotal = items.reduce((sum: number, it: any) => sum + ((it.price || 1000) * (it.quantity || 1)), 0);
-    const fallbackTotal = Math.max(0, fallbackSubtotal - (discount || 0));
-    const isCredit = paymentMethod === 'CREDIT';
-    const fallbackTendered = paymentMethod === 'CASH' ? (amountTendered || fallbackTotal) : (isCredit ? 0 : fallbackTotal);
-    const fallbackChange = paymentMethod === 'CASH' ? Math.max(0, fallbackTendered - fallbackTotal) : 0;
-    const fallbackSale = {
-      success: true as const,
-      saleId: `sale-resilient-${Date.now()}`,
-      reference: fallbackRef,
-      idempotencyKey: idempotencyKey || null,
-      total: fallbackTotal,
-      invoiceNumber: fallbackInv,
-      qrCode: null,
-      customerName: data.customerName || 'عميل نقدي',
-      customerPhone: data.customerPhone || null,
-      dueDate: isCredit ? (data.dueDate || null) : null,
-      notes: data.notes || data.creditNotes || null,
-      paymentMethod: paymentMethod || 'CASH',
-      items: items.map((it: any) => ({
-        name: it.name || it.nameAr || 'قسم الكاشير العام',
-        size: it.size || '',
-        shade: it.shade || '',
-        quantity: it.quantity,
-        unitPrice: it.price || 1000,
-        total: (it.price || 1000) * it.quantity
-      })),
-      taxAmount: 0,
-      subtotal: fallbackSubtotal,
-      discount: discount || 0,
-      cashierName: sellerNameSnapshot || 'كاشير غزل (عين الباشا)',
-      amountTendered: fallbackTendered,
-      changeDue: fallbackChange,
-      createdAt: new Date().toISOString(),
-      returns: []
-    };
+    const msg = String(error?.message || '');
+    console.error('POS checkout error:', msg, error);
 
-    resilientSalesLog.unshift(fallbackSale);
+    const isValidationError =
+      msg.includes('المبلغ النقدي المستلم') ||
+      msg.includes('إجمالي الفاتورة') ||
+      msg.includes('مجموع المبالغ المدفوعة') ||
+      msg.includes('المنتج غير متوفر');
 
-    // Sync goods movements and admin pages for fallback sales
-    try {
-      await recordPOSSaleGoodsMovements(
-        fallbackRef,
-        items.map((it: any) => ({
-          name: it.name || it.nameAr || 'صنف كاشير',
-          sku: it.sku || 'POS',
-          quantity: it.quantity || 1
-        })),
-        sellerNameSnapshot || 'كاشير غزل'
-      );
-    } catch (e) {}
-
-    try {
-      revalidatePath('/admin/pos/sales');
-      revalidatePath('/admin/settlements');
-      revalidatePath('/admin/reports');
-      revalidatePath('/admin/dashboard');
-      revalidatePath('/admin/orders');
-      revalidatePath('/admin/finance');
-      try {
-      revalidatePath('/pos/cashier');
-    } catch {}
-    } catch (e) {}
-
-    if (isCredit) {
-      const creditItem = {
-        id: fallbackSale.saleId,
-        reference: fallbackSale.reference,
-        customerName: (data.customerName || 'عميل آجل').trim(),
-        customerPhone: (data.customerPhone || '').trim(),
-        dueDate: data.dueDate || new Date(Date.now() + 86400000 * 14).toISOString().split('T')[0],
-        notes: data.notes || data.creditNotes || '',
-        total: fallbackTotal,
-        paidAmount: 0,
-        remainingAmount: fallbackTotal,
-        paymentStatus: 'UNPAID' as const,
-        invoiceNumber: fallbackInv,
-        createdAt: new Date().toISOString(),
-        itemsCount: Array.isArray(items) ? items.length : 1,
-        cashierName: sellerNameSnapshot || 'كاشير غزل (عين الباشا)'
+    if (isValidationError) {
+      return {
+        success: false,
+        error: msg
       };
-      resilientCreditSales.unshift(creditItem);
-
-      syncCustomerRecordFromPOS({
-        customerName: creditItem.customerName,
-        customerPhone: creditItem.customerPhone,
-        amountFils: fallbackTotal,
-        isCredit: true,
-        notes: creditItem.notes
-      });
-    } else if (data.customerName && data.customerName !== 'عميل نقدي') {
-      syncCustomerRecordFromPOS({
-        customerName: data.customerName,
-        customerPhone: data.customerPhone,
-        amountFils: fallbackTotal,
-        isCredit: false
-      });
     }
 
-    return fallbackSale;
+    return {
+      success: false,
+      isNetworkTimeout: true,
+      error: msg || 'تعذر حفظ الفاتورة في قاعدة البيانات حالياً'
+    } as any;
   } finally {
     if (variantIds) {
       for (const id of variantIds) {
@@ -2407,8 +2326,8 @@ function filterResilientSales(filters?: {
   }
   if (filters?.date) {
     list = list.filter(s => {
-      const sDate = (s.createdAt || '').split('T')[0];
-      return sDate === filters.date;
+      const sDate = formatJordanDate(s.createdAt);
+      return sDate === filters.date || (s.createdAt || '').startsWith(filters.date);
     });
   }
   return list.map(s => ({
@@ -2472,8 +2391,9 @@ export async function getPOSSalesHistory(filters?: {
     }
 
     if (filters?.date) {
-      const startOfDay = new Date(`${filters.date}T00:00:00.000Z`);
-      const endOfDay = new Date(`${filters.date}T23:59:59.999Z`);
+      // Filter using Jordan local day boundaries (+03:00) so midnight-03:00 AM invoices appear on today's date
+      const startOfDay = new Date(`${filters.date}T00:00:00.000+03:00`);
+      const endOfDay = new Date(`${filters.date}T23:59:59.999+03:00`);
       where.createdAt = {
         gte: startOfDay,
         lte: endOfDay
@@ -2536,7 +2456,18 @@ export async function getPOSSalesHistory(filters?: {
       };
     });
 
-    const finalSales = mappedSales.length > 0 ? mappedSales : filterResilientSales(filters);
+    // Merge DB sales with any recent in-memory resilient sales (deduplicated)
+    const resilientMatches = filterResilientSales(filters);
+    const seenKeys = new Set(mappedSales.map(s => s.reference));
+    const finalSales = [...mappedSales];
+    for (const r of resilientMatches) {
+      if (!seenKeys.has(r.reference)) {
+        seenKeys.add(r.reference);
+        finalSales.push(r);
+      }
+    }
+    finalSales.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
     const finalEmployees = employees.length > 0 ? employees : [
       { id: 'emp-1', name: 'كاشير غزل (عين الباشا)' }
     ];
@@ -2586,16 +2517,31 @@ export async function getLivePOSCatalog(): Promise<{
       try {
         const productsRaw = await prisma.product.findMany({
           where: { channel: { in: ['POS', 'SHARED'] } },
-          include: {
+          select: {
+            id: true,
+            slug: true,
+            nameAr: true,
+            nameEn: true,
+            sku: true,
+            shortDescription: true,
+            stockStatus: true,
+            stockLiters: true,
             variants: {
-              where: { isActive: true }
-            },
-            images: {
-              where: { isMain: true },
-              take: 1
-            },
-            accords: {
-              include: { accord: true }
+              where: { isActive: true },
+              select: {
+                id: true,
+                size: true,
+                shade: true,
+                colorName: true,
+                colorHex: true,
+                barcode: true,
+                sku: true,
+                price: true,
+                costPrice: true,
+                compareAt: true,
+                isActive: true,
+                usesGlobalPricing: true
+              }
             }
           }
         });
@@ -2610,12 +2556,8 @@ export async function getLivePOSCatalog(): Promise<{
           stockStatus: p.stockStatus,
           variants: p.variants,
           stockLiters: p.stockLiters,
-          imageUrl: p.images[0]?.url || null,
-          accords: p.accords.map(a => ({
-            id: a.accordId,
-            name: a.accord.name,
-            value: a.value
-          }))
+          imageUrl: null,
+          accords: []
         }));
       } catch (err) {
         console.warn('Prisma product query skipped in getLivePOSCatalog, using beauty catalog fallback');

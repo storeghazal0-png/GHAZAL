@@ -44,8 +44,10 @@ import { createOperatingExpense, createFinancialVoucher } from '@/actions/financ
 import { recordCashierDrawerExpense } from '@/actions/settlements';
 import { getAllCustomers, getPrintingSettings } from '@/actions/admin-pos';
 import { normalizePrintingSettings, PrintingSettingsRecord } from '@/lib/printing-settings';
-import { ReceiptRenderData, renderReceiptHtmlDocument } from '@/lib/receipt-renderer';
-import { printReceiptHtmlDocument, UnifiedReceiptPreview } from '@/components/UnifiedReceiptPreview';
+import { ReceiptRenderData } from '@/lib/receipt-renderer';
+import { UnifiedReceiptPreview } from '@/components/UnifiedReceiptPreview';
+import { printReceiptUnified } from '@/lib/pos-print';
+import { formatJordanDate } from '@/lib/date';
 import { getPOSActiveEmployees, switchCashierEmployee } from '@/actions/employees';
 import { verifyUnlockPassword } from '@/actions/auth';
 import ProductMainAccords, { AccordData } from './ProductMainAccords';
@@ -116,16 +118,48 @@ interface POSCashierWorkspaceProps {
     posSessionLifetimeHours?: number;
   };
   initialPrintingSettings?: PrintingSettingsRecord;
+  initialQuickCodes?: any[];
   cashierName: string;
   sessionExpiresAt: string;
   hasOrdersViewPermission?: boolean;
   hasOrdersManagePermission?: boolean;
 }
 
+const IdleClockDisplay = React.memo(function IdleClockDisplay({
+  showClock,
+  showDate,
+}: {
+  showClock: boolean;
+  showDate: boolean;
+}) {
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <div className="space-y-1.5 bg-black/40 border border-white/10 px-6 py-4 rounded-2xl backdrop-blur-md w-full">
+      {showClock && (
+        <h1 className="text-4xl md:text-5xl font-mono tracking-widest font-black text-[#facc15] drop-shadow-md">
+          {now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
+        </h1>
+      )}
+      {showDate && (
+        <p className="text-xs md:text-sm text-zinc-300 font-mono font-medium tracking-wide">
+          {now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+        </p>
+      )}
+    </div>
+  );
+});
+
 export function POSCashierWorkspace({
   products,
   settings,
   initialPrintingSettings,
+  initialQuickCodes,
   cashierName,
   sessionExpiresAt,
   hasOrdersViewPermission = false,
@@ -155,7 +189,7 @@ export function POSCashierWorkspace({
   const [isSalesHistoryOpen, setIsSalesHistoryOpen] = useState(false);
   const [salesHistoryList, setSalesHistoryList] = useState<any[]>([]);
   const [salesHistoryEmployees, setSalesHistoryEmployees] = useState<any[]>([]);
-  const [salesHistoryFilterDate, setSalesHistoryFilterDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [salesHistoryFilterDate, setSalesHistoryFilterDate] = useState(() => formatJordanDate(new Date()));
   const [salesHistoryFilterEmployee, setSalesHistoryFilterEmployee] = useState('ALL');
   const [salesHistoryFilterMethod, setSalesHistoryFilterMethod] = useState('ALL');
   const [salesHistoryFilterSearch, setSalesHistoryFilterSearch] = useState('');
@@ -269,7 +303,7 @@ export function POSCashierWorkspace({
     price: number;
     label: string;
     color: string;
-  }[]>([]);
+  }[]>(() => (Array.isArray(initialQuickCodes) ? initialQuickCodes : []));
   const [customPosProducts, setCustomPosProducts] = useState<ProductItem[]>([]);
   const [editingCustomProductId, setEditingCustomProductId] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(true);
@@ -296,6 +330,9 @@ export function POSCashierWorkspace({
   const newPosBarcodeInputRef = useRef<HTMLInputElement>(null);
   const returnQueryInputRef = useRef<HTMLInputElement>(null);
   const lastScanRef = useRef<{ code: string; timestamp: number }>({ code: '', timestamp: 0 });
+  const isSubmittingCheckoutRef = useRef<boolean>(false);
+  const lastCatalogSyncRef = useRef<number>(Date.now());
+  const mountedJordanDateRef = useRef<string>(formatJordanDate(new Date()));
 
   const [printingSettings, setPrintingSettings] = useState<PrintingSettingsRecord>(() =>
     normalizePrintingSettings(initialPrintingSettings)
@@ -341,21 +378,29 @@ export function POSCashierWorkspace({
       if (savedShortcuts) {
         setShortcuts({ ...DEFAULT_SHORTCUTS, ...JSON.parse(savedShortcuts) });
       }
-      // Fetch Authoritative Quick Codes directly from PostgreSQL Database
-      getPOSQuickCodesAction().then(dbCodes => {
-        if (Array.isArray(dbCodes)) {
-          setQuickShortcuts(dbCodes);
-          localStorage.setItem('ghazal_pos_quick_codes', JSON.stringify(dbCodes));
-        }
-      }).catch(err => {
-        console.warn('Failed to load POS quick codes from DB:', err);
-        const savedCodes = localStorage.getItem('ghazal_pos_quick_codes');
-        if (savedCodes) {
-          try {
-            setQuickShortcuts(JSON.parse(savedCodes));
-          } catch {}
-        }
-      });
+      // Use SSR-provided quick codes when available; otherwise fetch from DB with localStorage fallback
+      if (Array.isArray(initialQuickCodes) && initialQuickCodes.length > 0) {
+        try {
+          localStorage.setItem('ghazal_pos_quick_codes', JSON.stringify(initialQuickCodes));
+        } catch {}
+      } else {
+        getPOSQuickCodesAction().then(dbCodes => {
+          if (Array.isArray(dbCodes)) {
+            setQuickShortcuts(dbCodes);
+            try {
+              localStorage.setItem('ghazal_pos_quick_codes', JSON.stringify(dbCodes));
+            } catch {}
+          }
+        }).catch(err => {
+          console.warn('Failed to load POS quick codes from DB:', err);
+          const savedCodes = localStorage.getItem('ghazal_pos_quick_codes');
+          if (savedCodes) {
+            try {
+              setQuickShortcuts(JSON.parse(savedCodes));
+            } catch {}
+          }
+        });
+      }
       const savedSound = localStorage.getItem('ghazal_pos_sound');
       if (savedSound !== null) {
         setSoundEnabled(savedSound === 'true');
@@ -385,19 +430,19 @@ export function POSCashierWorkspace({
             setPrintingSettings(normalizePrintingSettings(JSON.parse(savedPrinting)));
           } catch (e) {}
         }
+        // Only fetch printing settings on mount if SSR did not provide them
+        getPrintingSettings()
+          .then((fresh) => {
+            if (fresh) {
+              const normalized = normalizePrintingSettings(fresh);
+              setPrintingSettings(normalized);
+              try {
+                localStorage.setItem('ghazal_pos_printing_settings', JSON.stringify(normalized));
+              } catch {}
+            }
+          })
+          .catch(() => {});
       }
-      // Refresh authoritative printing settings from Supabase DB
-      getPrintingSettings()
-        .then((fresh) => {
-          if (fresh) {
-            const normalized = normalizePrintingSettings(fresh);
-            setPrintingSettings(normalized);
-            try {
-              localStorage.setItem('ghazal_pos_printing_settings', JSON.stringify(normalized));
-            } catch {}
-          }
-        })
-        .catch(() => {});
       localStorage.setItem('ghazal_pos_paired_device', 'true');
     } catch (e) {}
 
@@ -410,11 +455,14 @@ export function POSCashierWorkspace({
     });
   }, []);
 
-  // Cache catalog locally via IndexedDB for offline PC performance
+  // Cache catalog locally via IndexedDB asynchronously so initial mount stays instant
   useEffect(() => {
     if (products && products.length > 0) {
       setCachedCatalog(products);
-      storeCatalogOffline(products);
+      const timer = setTimeout(() => {
+        storeCatalogOffline(products);
+      }, 1500);
+      return () => clearTimeout(timer);
     } else {
       getOfflineCatalog().then((stored) => {
         if (stored && stored.length > 0) {
@@ -565,9 +613,13 @@ export function POSCashierWorkspace({
       }
     };
 
-    // Run immediately and periodically every 12 seconds
+    // Check immediately and periodically every 45 seconds (skipping hidden tabs)
     checkConnectivity();
-    const interval = setInterval(checkConnectivity, 12000);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        checkConnectivity();
+      }
+    }, 45000);
 
     const handleWindowOnline = () => {
       checkConnectivity();
@@ -592,6 +644,7 @@ export function POSCashierWorkspace({
   const refreshCatalogFromAdmin = useCallback(async (silent = false) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     if (!silent) setIsSyncingWithAdmin(true);
+    lastCatalogSyncRef.current = Date.now();
     try {
       const [res, printRes] = await Promise.all([
         getLivePOSCatalog(),
@@ -599,9 +652,7 @@ export function POSCashierWorkspace({
       ]);
       if (res && res.success && Array.isArray(res.products)) {
         setCachedCatalog(res.products);
-        try {
-          localStorage.setItem('ghazal_pos_cached_catalog', JSON.stringify(res.products));
-        } catch (e) {}
+        storeCatalogOffline(res.products);
 
         // Sync active cart items with latest POS catalog offer prices
         setCart((prevCart) => {
@@ -638,9 +689,10 @@ export function POSCashierWorkspace({
         });
       }
       if (printRes) {
-        setPrintingSettings(prev => ({ ...prev, ...printRes }));
+        const normalized = normalizePrintingSettings(printRes);
+        setPrintingSettings(normalized);
         try {
-          localStorage.setItem('ghazal_pos_printing_settings', JSON.stringify(printRes));
+          localStorage.setItem('ghazal_pos_printing_settings', JSON.stringify(normalized));
         } catch (e) {}
       }
       if (!silent) {
@@ -653,19 +705,28 @@ export function POSCashierWorkspace({
     }
   }, []);
 
-  // Periodic and tab focus sync with Admin
+  // Throttled periodic and tab focus sync with Admin (avoids stalling barcode input or dialogs)
   useEffect(() => {
     const handleFocus = () => {
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.onLine &&
+        Date.now() - lastCatalogSyncRef.current > 30000
+      ) {
         refreshCatalogFromAdmin(true);
       }
     };
 
     const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && navigator.onLine) {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        navigator.onLine &&
+        Date.now() - lastCatalogSyncRef.current > 90000
+      ) {
         refreshCatalogFromAdmin(true);
       }
-    }, 20000);
+    }, 120000);
 
     window.addEventListener('focus', handleFocus);
     return () => {
@@ -714,9 +775,6 @@ export function POSCashierWorkspace({
   const [isIdle, setIsIdle] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
-  const [sessionTimeLeft, setSessionTimeLeft] = useState<number>(0);
-  const [currentTime, setCurrentTime] = useState<string>('');
-  const [currentDate, setCurrentDate] = useState<string>('');
 
   const idleTimerRef = useRef<NodeJS.Timeout | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
@@ -773,24 +831,18 @@ export function POSCashierWorkspace({
     }
   };
 
-  // Update clocks every second
+  // Lightweight session expiry check (avoids re-rendering workspace every second)
   useEffect(() => {
-    const interval = setInterval(() => {
-      const now = new Date();
-      // Always display in English for consistency with design
-      setCurrentTime(now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }));
-      setCurrentDate(now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }));
+    const expiry = new Date(sessionExpiresAt).getTime();
+    if (!Number.isFinite(expiry)) return;
 
-      // Session expiration countdown
-      const expiry = new Date(sessionExpiresAt).getTime();
-      const diff = Math.max(0, Math.floor((expiry - now.getTime()) / 1000));
-      setSessionTimeLeft(diff);
-
-      if (diff <= 0) {
+    const checkSession = () => {
+      if (Date.now() >= expiry) {
         handleLogoutAction();
       }
-    }, 1000);
-
+    };
+    checkSession();
+    const interval = setInterval(checkSession, 30000);
     return () => clearInterval(interval);
   }, [sessionExpiresAt]);
 
@@ -1124,9 +1176,10 @@ export function POSCashierWorkspace({
     }
   };
 
-  const buildPosReceiptData = useCallback((): ReceiptRenderData | null => {
-    if (!receiptData) return null;
-    const methodCode = String(receiptData.paymentMethod || 'CASH').toUpperCase();
+  const buildPosReceiptData = useCallback((overrideReceipt?: any): ReceiptRenderData | null => {
+    const targetReceipt = overrideReceipt || receiptData;
+    if (!targetReceipt) return null;
+    const methodCode = String(targetReceipt.paymentMethod || 'CASH').toUpperCase();
     const labelMap: Record<string, { ar: string; en: string }> = {
       CASH: { ar: 'نقدي (كاش)', en: 'Cash' },
       CARD: { ar: 'بطاقة (فيزا)', en: 'Card' },
@@ -1135,11 +1188,11 @@ export function POSCashierWorkspace({
     };
     const pm = labelMap[methodCode] || labelMap.CASH;
     return {
-      invoiceNumber: String(receiptData.invoiceNumber || receiptData.reference || '1'),
-      reference: String(receiptData.reference || receiptData.invoiceNumber || 'POS'),
-      createdAtIso: receiptData.createdAt ? new Date(receiptData.createdAt).toISOString() : new Date().toISOString(),
-      cashierName: String(receiptData.cashierName || activeCashierName || 'الكاشير'),
-      items: (receiptData.items || []).map((it: any) => {
+      invoiceNumber: String(targetReceipt.invoiceNumber || targetReceipt.reference || '1'),
+      reference: String(targetReceipt.reference || targetReceipt.invoiceNumber || 'POS'),
+      createdAtIso: targetReceipt.createdAt ? new Date(targetReceipt.createdAt).toISOString() : new Date().toISOString(),
+      cashierName: String(targetReceipt.cashierName || activeCashierName || 'الكاشير'),
+      items: (targetReceipt.items || []).map((it: any) => {
         const rawSize = String(it.size || '').trim();
         const isPlaceholder = ['standard', 'standerd', 'default', 'سريع', 'عادي'].includes(rawSize.toLowerCase());
         const vLbl = it.shade && it.shade !== 'كاش'
@@ -1157,73 +1210,42 @@ export function POSCashierWorkspace({
           lineTotalFils: Number(it.total || unit * qty),
         };
       }),
-      subtotalFils: Number(receiptData.subtotal || 0),
-      discountFils: Number(receiptData.discount || 0),
-      finalTotalFils: Number(receiptData.total || 0),
+      subtotalFils: Number(targetReceipt.subtotal || 0),
+      discountFils: Number(targetReceipt.discount || 0),
+      finalTotalFils: Number(targetReceipt.total || 0),
       paymentMethodCode: methodCode,
       paymentMethodLabelAr: pm.ar,
       paymentMethodLabelEn: pm.en,
-      notes: receiptData.notes || (receiptData.paymentMethod === 'CREDIT' && receiptData.dueDate ? `استحقاق الذمة: ${receiptData.dueDate}` : undefined),
+      notes: targetReceipt.notes || (targetReceipt.paymentMethod === 'CREDIT' && targetReceipt.dueDate ? `استحقاق الذمة: ${targetReceipt.dueDate}` : undefined),
     };
   }, [receiptData, activeCashierName]);
 
   // Thermal Printer Direct & Unified Web Print Handler
-  const handlePrintReceipt = async () => {
-    if (typeof document !== 'undefined' && document.fonts?.ready) await document.fonts.ready;
-    const renderData = buildPosReceiptData();
-
-    // 1. Unified Web Print (matches Live Preview 1:1 with 30px font, B&W logo & SVG Code 128 barcode)
-    if (printingSettings.printEngine === 'web-print' && renderData) {
-      const rendered = renderReceiptHtmlDocument(printingSettings, renderData);
-      const printed = await printReceiptHtmlDocument(rendered.documentHtml);
-      if (printed) {
-        showToast('تمت طباعة الفاتورة بالتنسيق الموحد بنجاح');
-        return;
-      }
+  const handlePrintReceipt = async (overrideReceipt?: any) => {
+    const targetReceipt = overrideReceipt || receiptData;
+    const renderData = buildPosReceiptData(targetReceipt);
+    if (!renderData) {
+      showToast('لا توجد بيانات فاتورة جاهزة للطباعة');
+      return;
     }
 
-    // 2. Installed Desktop EXE thermal engines (windows-normal / windows-silent / escpos)
-    if (typeof window !== 'undefined' && (window as any).electronAPI?.printReceipt && receiptData) {
-      try {
-        const payload = {
-          invoiceNumber: receiptData.invoiceNumber || receiptData.reference,
-          reference: receiptData.reference,
-          cashierName: receiptData.cashierName || activeCashierName,
-          date: new Date(receiptData.createdAt || Date.now()).toLocaleDateString('ar-JO-u-nu-latn') + ' ' + new Date(receiptData.createdAt || Date.now()).toLocaleTimeString('ar-JO-u-nu-latn', { hour: '2-digit', minute: '2-digit' }),
-          items: (receiptData.items || []).map((it: any) => ({
-            name: it.name,
-            shade: it.shade,
-            quantity: it.quantity,
-            unitPriceFils: it.unitPrice || 0,
-            totalFils: it.total || (it.unitPrice * it.quantity) || 0
-          })),
-          subtotalFils: receiptData.subtotal || 0,
-          taxFils: receiptData.taxAmount || 0,
-          discountFils: receiptData.discount || 0,
-          grossTotalFils: receiptData.total || 0,
-          paymentMethod: receiptData.paymentMethod || 'CASH',
-          amountTenderedFils: receiptData.amountTendered,
-          changeDueFils: receiptData.changeDue,
-          renderedHtml: renderData ? renderReceiptHtmlDocument(printingSettings, renderData).documentHtml : undefined,
-          settingsVersion: printingSettings.version,
-          settings: printingSettings
-        };
-        const res = await (window as any).electronAPI.printReceipt(payload);
-        if (res?.success) {
-          showToast('تمت طباعة الفاتورة على الطابعة الحرارية بنجاح');
-          return;
-        }
-      } catch (printErr) {
-        console.warn('Desktop thermal print fallback to unified print:', printErr);
-      }
+    const result = await printReceiptUnified({
+      settings: printingSettings,
+      renderData,
+      rawReceipt: targetReceipt,
+    });
+
+    if (result.success) {
+      showToast(
+        result.usedDesktop
+          ? `تمت طباعة الفاتورة على الطابعة (${result.printerName || printingSettings.printerName || 'XP-80C'})`
+          : 'تمت طباعة الفاتورة بالتنسيق الموحد بنجاح'
+      );
+      return;
     }
 
-    if (renderData) {
-      const rendered = renderReceiptHtmlDocument(printingSettings, renderData);
-      const ok = await printReceiptHtmlDocument(rendered.documentHtml);
-      if (ok) return;
-    }
-    window.print();
+    const errorMsg = result.error || 'تعذر طباعة الفاتورة — تأكد من توصيل الطابعة وتشغيلها';
+    showToast(`⚠️ ${errorMsg}`);
   };
 
   // Global Unified Hardware Barcode Scanner & Keyboard Shortcuts Listener
@@ -1532,9 +1554,7 @@ export function POSCashierWorkspace({
         return p;
       });
       setCachedCatalog(updatedCatalog);
-      try {
-        localStorage.setItem('ghazal_pos_cached_catalog', JSON.stringify(updatedCatalog));
-      } catch (e) {}
+      storeCatalogOffline(updatedCatalog);
 
       // 3. Update in cart if currently added
       setCart(prev => prev.map(item => {
@@ -1700,7 +1720,7 @@ export function POSCashierWorkspace({
   const getItemDiscountsTotal = () => {
     return cart.reduce((acc, item) => {
       const itemDisc = parseFloat(item.discount || '0') || 0;
-      return acc + Math.round(itemDisc * 1000);
+      return acc + Math.round(itemDisc * 1000) * (item.quantity || 1);
     }, 0);
   };
 
@@ -2019,47 +2039,78 @@ export function POSCashierWorkspace({
       const paymentMethod = overrideFilters?.paymentMethod !== undefined ? overrideFilters.paymentMethod : salesHistoryFilterMethod;
       const search = overrideFilters?.search !== undefined ? overrideFilters.search : salesHistoryFilterSearch;
 
-      const res = await getPOSSalesHistory({
-        date: date || undefined,
-        employeeId: employeeId !== 'ALL' ? employeeId : undefined,
-        paymentMethod: paymentMethod !== 'ALL' ? paymentMethod : undefined,
-        search: search.trim() || undefined
-      });
+      const [res, idbHistory, offlineQueue] = await Promise.all([
+        getPOSSalesHistory({
+          date: date || undefined,
+          employeeId: employeeId !== 'ALL' ? employeeId : undefined,
+          paymentMethod: paymentMethod !== 'ALL' ? paymentMethod : undefined,
+          search: search.trim() || undefined
+        }).catch(() => ({ success: false, sales: [], employees: [] })),
+        getLocalSalesHistory().catch(() => []),
+        getOfflineQueue().catch(() => []),
+      ]);
 
       const serverSales = (res && res.success && res.sales) ? res.sales : [];
-      let localSales: any[] = [];
+
+      let lsSales: any[] = [];
       try {
         const stored = JSON.parse(localStorage.getItem('ghazal_pos_sales_history') || '[]');
-        localSales = Array.isArray(stored) ? stored : [];
-        if (date) {
-          localSales = localSales.filter((s: any) => (s.createdAt || '').startsWith(date));
-        }
-        if (paymentMethod && paymentMethod !== 'ALL') {
-          localSales = localSales.filter((s: any) => s.paymentMethod === paymentMethod);
-        }
-        if (search && search.trim()) {
-          const q = search.trim().toLowerCase();
-          localSales = localSales.filter((s: any) => 
-            (s.reference && s.reference.toLowerCase().includes(q)) ||
-            (s.invoiceNumber && s.invoiceNumber.toLowerCase().includes(q)) ||
-            (s.customerName && s.customerName.toLowerCase().includes(q))
-          );
-        }
+        if (Array.isArray(stored)) lsSales = stored;
       } catch {}
 
-      // Deduplicate by reference / invoiceNumber
+      const queueSales = (Array.isArray(offlineQueue) ? offlineQueue : []).map((q) => ({
+        id: q.id,
+        reference: q.receiptData?.reference || q.id,
+        invoiceNumber: q.receiptData?.invoiceNumber || q.receiptData?.reference || q.id,
+        createdAt: q.createdAt,
+        total: q.total,
+        subtotal: q.subtotal,
+        discount: q.discount,
+        tax: q.taxAmount,
+        customerName: q.customerName || 'عميل نقدي',
+        customerPhone: q.customerPhone || null,
+        paymentMethod: q.paymentMethod || 'CASH',
+        employeeName: q.cashierName || activeCashierName,
+        itemsCount: (q.items || []).reduce((sum, it) => sum + (it.quantity || 1), 0),
+        items: q.receiptData?.items || q.items || [],
+        receiptData: q.receiptData,
+      }));
+
+      let localSales = [...queueSales, ...(Array.isArray(idbHistory) ? idbHistory : []), ...lsSales];
+      if (date) {
+        localSales = localSales.filter((s: any) => {
+          const jordanDay = formatJordanDate(s.createdAt);
+          return jordanDay === date || (s.createdAt || '').startsWith(date);
+        });
+      }
+      if (paymentMethod && paymentMethod !== 'ALL') {
+        localSales = localSales.filter((s: any) => s.paymentMethod === paymentMethod);
+      }
+      if (search && search.trim()) {
+        const q = search.trim().toLowerCase();
+        localSales = localSales.filter((s: any) =>
+          (s.reference && s.reference.toLowerCase().includes(q)) ||
+          (s.invoiceNumber && String(s.invoiceNumber).toLowerCase().includes(q)) ||
+          (s.customerName && s.customerName.toLowerCase().includes(q))
+        );
+      }
+
+      // Deduplicate by reference / invoiceNumber, preferring authoritative server records first
       const seen = new Set<string>();
       const combined: any[] = [];
       for (const s of [...serverSales, ...localSales]) {
-        const key = s.reference || s.invoiceNumber || s.id;
-        if (!seen.has(key)) {
-          seen.add(key);
-          combined.push(s);
-        }
+        const refKey = String(s.reference || '');
+        const invKey = String(s.invoiceNumber || '');
+        const key = refKey || invKey || String(s.id || '');
+        if (!key || seen.has(key) || (invKey && seen.has(`inv:${invKey}`))) continue;
+        seen.add(key);
+        if (invKey) seen.add(`inv:${invKey}`);
+        combined.push(s);
       }
+      combined.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
       setSalesHistoryList(combined);
-      if (res && res.employees && res.employees.length > 0) {
+      if (res && 'employees' in res && Array.isArray(res.employees) && res.employees.length > 0) {
         setSalesHistoryEmployees(res.employees);
       }
     } catch (err) {
@@ -2070,8 +2121,15 @@ export function POSCashierWorkspace({
   };
 
   const handleOpenSalesHistory = () => {
+    const todayJordan = formatJordanDate(new Date());
+    let targetDate = salesHistoryFilterDate;
+    if (todayJordan !== mountedJordanDateRef.current && salesHistoryFilterDate === mountedJordanDateRef.current) {
+      mountedJordanDateRef.current = todayJordan;
+      targetDate = todayJordan;
+      setSalesHistoryFilterDate(todayJordan);
+    }
     setIsSalesHistoryOpen(true);
-    fetchSalesHistory();
+    fetchSalesHistory({ date: targetDate });
   };
 
   const handleViewReceiptFromHistory = async (reference: string) => {
@@ -2086,10 +2144,29 @@ export function POSCashierWorkspace({
 
     const found = salesHistoryList.find(s => s.reference === reference || s.invoiceNumber === reference);
     if (found) {
-      setReceiptData(found);
+      setReceiptData(found.receiptData || found);
       setShowReceiptModal(true);
       return;
     }
+
+    try {
+      const [idbHistory, offlineQueue] = await Promise.all([
+        getLocalSalesHistory().catch(() => []),
+        getOfflineQueue().catch(() => []),
+      ]);
+      const idbMatch = idbHistory.find((s: any) => s.reference === reference || s.invoiceNumber === reference);
+      if (idbMatch) {
+        setReceiptData(idbMatch);
+        setShowReceiptModal(true);
+        return;
+      }
+      const qMatch = offlineQueue.find((q: any) => q.receiptData?.reference === reference || q.id === reference);
+      if (qMatch?.receiptData) {
+        setReceiptData(qMatch.receiptData);
+        setShowReceiptModal(true);
+        return;
+      }
+    } catch {}
 
     try {
       const stored = JSON.parse(localStorage.getItem('ghazal_pos_sales_history') || '[]');
@@ -2332,8 +2409,7 @@ export function POSCashierWorkspace({
         loadCreditSales();
         break;
       case 'sales-history':
-        setIsSalesHistoryOpen(true);
-        fetchSalesHistory();
+        handleOpenSalesHistory();
         break;
       case 'switch-cashier':
         handleOpenSwitchModal();
@@ -2432,7 +2508,8 @@ export function POSCashierWorkspace({
   // CHECKOUT PROCESSOR (معالجة الدفع وإصدار الفاتورة)
   // ====================================================================
   const handleCheckout = () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || isSubmittingCheckoutRef.current) return;
+    isSubmittingCheckoutRef.current = true;
 
     const grandTotalFils = getGrandTotal();
     const isCredit = paymentMethod === 'CREDIT';
@@ -2560,7 +2637,7 @@ export function POSCashierWorkspace({
       playBeep();
       showToast(`تم حفظ الفاتورة أوفلاين ${offlineRef} بنجاح (جاهزة للطباعة والمزامنة)`);
       if (autoPrintEnabled) {
-        setTimeout(() => handlePrintReceipt(), 350);
+        setTimeout(() => handlePrintReceipt(offlineResult), 150);
       }
       if (isCredit) {
         setCustomerName('عميل نقدي');
@@ -2571,15 +2648,17 @@ export function POSCashierWorkspace({
 
     // Automatic check: if browser is genuinely offline, save locally without delay
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      processLocallyAsOffline();
+      processLocallyAsOffline().finally(() => {
+        isSubmittingCheckoutRef.current = false;
+      });
       return;
     }
 
     startTransition(async () => {
       try {
-        // Allow enough time for Supabase PostgreSQL transaction & sequence allocation
+        // Allow enough time for PostgreSQL transaction & sequence allocation
         const timeoutPromise = new Promise<{ success: false; error: string; isNetworkTimeout?: boolean }>((resolve) =>
-          setTimeout(() => resolve({ success: false, error: 'TIMEOUT', isNetworkTimeout: true }), 15000)
+          setTimeout(() => resolve({ success: false, error: 'TIMEOUT', isNetworkTimeout: true }), 20000)
         );
 
         const res: any = await Promise.race([
@@ -2622,7 +2701,7 @@ export function POSCashierWorkspace({
           playBeep();
           showToast(`تم إصدار الفاتورة رقم #${res.invoiceNumber || res.reference} بنجاح`);
           if (autoPrintEnabled) {
-            setTimeout(() => handlePrintReceipt(), 350);
+            setTimeout(() => handlePrintReceipt(res), 150);
           }
           if (isCredit) {
             setCustomerName('عميل نقدي');
@@ -2630,14 +2709,11 @@ export function POSCashierWorkspace({
             setCreditNotes('');
           }
         } else {
-          // Only fall back to offline queue when browser/network actually disconnected
+          // Fall back to offline queue on network/DB timeout or connectivity failure
           const netErr = res.isNetworkTimeout || (res.error && (res.error.includes('fetch') || res.error.includes('network') || res.error.includes('connect') || res.error.includes('TIMEOUT')));
-          if (netErr && typeof navigator !== 'undefined' && !navigator.onLine) {
+          if (res.isNetworkTimeout || (netErr && typeof navigator !== 'undefined' && !navigator.onLine)) {
             setIsOnline(false);
-            processLocallyAsOffline();
-          } else if (res.isNetworkTimeout) {
-            setIsOnline(false);
-            processLocallyAsOffline();
+            await processLocallyAsOffline();
           } else {
             alert(res.error || 'حدث خطأ أثناء إتمام العملية');
           }
@@ -2646,7 +2722,9 @@ export function POSCashierWorkspace({
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
           setIsOnline(false);
         }
-        processLocallyAsOffline();
+        await processLocallyAsOffline();
+      } finally {
+        isSubmittingCheckoutRef.current = false;
       }
     });
   };
@@ -3615,19 +3693,8 @@ export function POSCashierWorkspace({
               </p>
             </div>
 
-            {/* Clock & Date in English Numerals */}
-            <div className="space-y-1.5 bg-black/40 border border-white/10 px-6 py-4 rounded-2xl backdrop-blur-md w-full">
-              {posIdleShowClock && (
-                <h1 className="text-4xl md:text-5xl font-mono tracking-widest font-black text-[#facc15] drop-shadow-md">
-                  {currentTime}
-                </h1>
-              )}
-              {posIdleShowDate && (
-                <p className="text-xs md:text-sm text-zinc-300 font-mono font-medium tracking-wide">
-                  {currentDate}
-                </p>
-              )}
-            </div>
+            {/* Clock & Date in English Numerals (isolated component prevents full-workspace re-renders) */}
+            <IdleClockDisplay showClock={posIdleShowClock} showDate={posIdleShowDate} />
 
             {/* Pulsing Click to Continue Button/Badge */}
             <div className="pt-2">
@@ -5675,7 +5742,7 @@ export function POSCashierWorkspace({
                     <button
                       type="button"
                       onClick={() => {
-                        const today = new Date().toISOString().split('T')[0];
+                        const today = formatJordanDate(new Date());
                         setSalesHistoryFilterDate(today);
                         fetchSalesHistory({ date: today });
                       }}

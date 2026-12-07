@@ -122,13 +122,13 @@ export async function getPOSDatabase(): Promise<IDBDatabase | null> {
 export async function storeCatalogOffline(products: any[]): Promise<boolean> {
   if (!Array.isArray(products) || products.length === 0) return false;
 
-  // Always keep localStorage updated as fallback (with truncated or lightweight backup if quota permits)
+  // Free any legacy full-catalog localStorage entry so 5MB localStorage quota
+  // remains available for sales history and offline queue backups.
   try {
-    localStorage.setItem('ghazal_pos_cached_catalog', JSON.stringify(products));
-  } catch (e) {
-    // If quota exceeded in localStorage, IndexedDB will still save the full catalog!
-    console.warn('LocalStorage quota exceeded for catalog, IndexedDB handles storage.');
-  }
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('ghazal_pos_cached_catalog');
+    }
+  } catch {}
 
   const db = await getPOSDatabase();
   if (!db) return true;

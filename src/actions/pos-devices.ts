@@ -184,16 +184,22 @@ export async function toggleDeviceAuthorization(deviceId: string, authorize: boo
   return { success: true };
 }
 
+let lastHeartbeatDbWriteAt = 0;
+
 export async function recordDeviceHeartbeat(machineKey: string) {
-  cachedDevice.lastSeenAt = new Date().toISOString();
+  const now = Date.now();
+  cachedDevice.lastSeenAt = new Date(now).toISOString();
   cachedDevice.status = 'ONLINE';
 
-  try {
-    await prisma.pOSDevice.updateMany({
-      where: { machineKey },
-      data: { lastSeenAt: new Date() },
-    });
-  } catch {}
+  if (now - lastHeartbeatDbWriteAt >= 60_000) {
+    lastHeartbeatDbWriteAt = now;
+    try {
+      await prisma.pOSDevice.updateMany({
+        where: { machineKey },
+        data: { lastSeenAt: new Date(now) },
+      });
+    } catch {}
+  }
 
   return { success: true };
 }

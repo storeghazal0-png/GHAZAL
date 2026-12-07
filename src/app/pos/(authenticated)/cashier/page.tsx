@@ -1,5 +1,5 @@
 import React from 'react';
-import { requireAuth, requirePermission, getEmployeePermissions } from '@/lib/dal';
+import { requirePermission, getEmployeePermissions } from '@/lib/dal';
 import { prisma } from '@/lib/db';
 import { POSCashierWorkspace } from '@/components/POSCashierWorkspace';
 import { getLivePOSCatalog } from '@/actions/pos';
@@ -8,53 +8,58 @@ import { getPrintingSettings } from '@/actions/admin-pos';
 export const dynamic = 'force-dynamic';
 
 export default async function POSCashierPage() {
-  // 1. Authorize permission
+  // 1. Authorize permission (session is React-cached with layout.tsx)
   const session = await requirePermission('pos:access');
   const employeeId = session.employeeId;
-  const activePermissions = await getEmployeePermissions(employeeId);
-  const hasOrdersViewPermission = activePermissions.includes('pos.orders.view') || activePermissions.includes('manage:orders') || activePermissions.includes('pos:access');
-  const hasOrdersManagePermission = activePermissions.includes('pos.orders.manage') || activePermissions.includes('manage:orders') || activePermissions.includes('pos:access');
 
-  // 2. Fetch active cashier info
-  let employee = session.employee || {
+  const employee = session.employee || {
     id: employeeId,
     name: 'كاشير غزل (عين الباشا)',
     email: 'cashier@ghazal.jo',
     role: { name: 'CASHIER' }
   };
 
-  try {
-    const dbEmployee = await prisma.employee.findUnique({
-      where: { id: employeeId },
-      include: { role: true }
-    });
-    if (dbEmployee) {
-      employee = dbEmployee;
-    }
-  } catch (err) {
-    console.warn('Prisma employee lookup fallback active');
-  }
-
-  // 3. Fetch latest live synchronized POS products and authoritative printing settings from DB
-  const [liveCatalogRes, printingSettings] = await Promise.all([
+  // 2. Fetch permissions, live catalog, printing settings, and targeted POS site settings in parallel
+  const [activePermissions, liveCatalogRes, printingSettings, settingsRecords] = await Promise.all([
+    getEmployeePermissions(employeeId),
     getLivePOSCatalog(),
-    getPrintingSettings()
+    getPrintingSettings(),
+    prisma.siteSettings.findMany({
+      where: {
+        key: {
+          in: [
+            'tax_enabled',
+            'tax_rate',
+            'prices_include_tax',
+            'pos_settings',
+            'ghazal_pos_quick_codes'
+          ]
+        }
+      }
+    }).catch(() => [] as { key: string; value: string }[])
   ]);
+
+  const hasOrdersViewPermission = activePermissions.includes('pos.orders.view') || activePermissions.includes('manage:orders') || activePermissions.includes('pos:access');
+  const hasOrdersManagePermission = activePermissions.includes('pos.orders.manage') || activePermissions.includes('manage:orders') || activePermissions.includes('pos:access');
   const combinedProducts = liveCatalogRes.products || [];
 
-  // 4. Fetch site settings
-  let settingsRecords: any[] = [];
-  try {
-    settingsRecords = await prisma.siteSettings.findMany();
-  } catch {}
   const settingsMap = new Map(settingsRecords.map(s => [s.key, s.value]));
 
   const taxEnabled = settingsMap.get('tax_enabled') === 'true';
   const taxRate = parseFloat(settingsMap.get('tax_rate') || '0');
   const pricesIncludeTax = settingsMap.get('prices_include_tax') !== 'false';
 
+  let initialQuickCodes: any[] = [];
+  const quickCodesRaw = settingsMap.get('ghazal_pos_quick_codes');
+  if (quickCodesRaw) {
+    try {
+      const parsedCodes = JSON.parse(quickCodesRaw);
+      if (Array.isArray(parsedCodes)) initialQuickCodes = parsedCodes;
+    } catch {}
+  }
+
   // Load custom JSON-backed POS settings
-  const posSettingsRecord = settingsRecords.find(s => s.key === 'pos_settings');
+  const posSettingsRaw = settingsMap.get('pos_settings');
   let posSettings = {
     requireShiftToSell: false,
     defaultIdleLockSeconds: 60,
@@ -68,9 +73,9 @@ export default async function POSCashierPage() {
     posIdleMessageEn: 'Click to continue',
     posSessionLifetimeHours: 15
   };
-  if (posSettingsRecord) {
+  if (posSettingsRaw) {
     try {
-      const parsed = JSON.parse(posSettingsRecord.value);
+      const parsed = JSON.parse(posSettingsRaw);
       posSettings = {
         ...posSettings,
         ...parsed,
@@ -81,20 +86,12 @@ export default async function POSCashierPage() {
     } catch {}
   }
 
-  // 5. Calculate absolute session expiry time based on posSessionLifetimeHours
-  let userSession: any = null;
-  try {
-    userSession = await prisma.session.findFirst({
-      where: { employeeId },
-      orderBy: { createdAt: 'desc' }
-    });
-  } catch {}
-  
-  const rawDate = userSession ? userSession.createdAt : new Date();
+  // 3. Calculate absolute session expiry time based on posSessionLifetimeHours
+  const rawDate = (session as any)?.createdAt || new Date();
   const sessionCreatedAt = new Date(rawDate);
   const hours = Number(posSettings?.posSessionLifetimeHours) || 15;
   const lifetimeMs = hours * 60 * 60 * 1000;
-  
+
   let sessionExpiresAt = new Date().toISOString();
   if (sessionCreatedAt instanceof Date && !isNaN(sessionCreatedAt.getTime())) {
     try {
@@ -116,6 +113,7 @@ export default async function POSCashierPage() {
           ...posSettings
         }}
         initialPrintingSettings={printingSettings}
+        initialQuickCodes={initialQuickCodes}
         cashierName={employee.name}
         sessionExpiresAt={sessionExpiresAt}
         hasOrdersViewPermission={hasOrdersViewPermission}

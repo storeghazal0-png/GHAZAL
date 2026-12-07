@@ -310,6 +310,7 @@ export function renderReceiptHtmlDocument(
   data: ReceiptRenderData,
   options?: {
     showRulerBorder?: boolean;
+    assetBaseUrl?: string;
   }
 ): RenderedReceiptOutput {
   const settings = normalizePrintingSettings(rawSettings);
@@ -341,10 +342,14 @@ export function renderReceiptHtmlDocument(
     ? 'white-space:normal;word-break:break-word;overflow-wrap:anywhere;'
     : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
 
-  const resolvedLogoSrc =
+  const rawLogoSrc =
     settings.logoMonochrome && settings.logoMonochromeDataUrl
       ? settings.logoMonochromeDataUrl
       : settings.logoUrl;
+  const resolvedLogoSrc =
+    rawLogoSrc && rawLogoSrc.startsWith('/') && options?.assetBaseUrl
+      ? `${options.assetBaseUrl.replace(/\/$/, '')}${rawLogoSrc}`
+      : rawLogoSrc;
 
   const barcodeValue =
     settings.barcodeSource === 'reference'
@@ -611,12 +616,15 @@ export function renderReceiptHtmlDocument(
     </article>
   </div>`;
 
+  const fontLinkTag = diagnostics.usesWebFont
+    ? `\n  <link rel="stylesheet" href="${GOOGLE_FONTS_STYLESHEET_URL}" />`
+    : '';
+
   const documentHtml = `<!doctype html>
 <html lang="${isEn ? 'en' : 'ar'}" dir="${dir}">
 <head>
   <meta charset="utf-8" />
-  <title>Ghazal Receipt #${escapeHtml(data.invoiceNumber)}</title>
-  <link rel="stylesheet" href="${GOOGLE_FONTS_STYLESHEET_URL}" />
+  <title>Ghazal Receipt #${escapeHtml(data.invoiceNumber)}</title>${fontLinkTag}
   <style>${pageCss}</style>
 </head>
 <body>

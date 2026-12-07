@@ -3,7 +3,7 @@
  * Keeps the POS cashier interface operational even without internet connection.
  */
 
-const CACHE_NAME = 'ghazal-pos-cache-v4';
+const CACHE_NAME = 'ghazal-pos-cache-v5';
 
 // Essential assets to cache for offline operation
 const PRECACHE_ASSETS = [
@@ -65,28 +65,40 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Static Next.js assets (_next/static, images, fonts) -> Network First with Cache Fallback
-  // NEVER use Cache-First on Next.js chunks because code changes generate new chunk hashes!
-  if (
-    url.pathname.startsWith('/_next/static/') ||
-    url.pathname.match(/\.(png|jpg|jpeg|svg|webp|ico|woff|woff2|ttf|css|js)$/)
-  ) {
+  // 1a. Immutable hashed Next.js static chunks (_next/static) -> Cache First (instant load, new deploys change hashes)
+  if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
-          }
-          return networkResponse;
-        })
-        .catch(async () => {
-          const cachedResponse = await caches.match(request);
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          return new Response('Asset unavailable offline', { status: 503 });
-        })
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const responseClone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
+            }
+            return networkResponse;
+          })
+          .catch(() => new Response('Asset unavailable offline', { status: 503 }));
+      })
+    );
+    return;
+  }
+
+  // 1b. Other static assets (images, fonts, icons) -> Stale-While-Revalidate
+  if (url.pathname.match(/\.(png|jpg|jpeg|svg|webp|ico|woff|woff2|ttf|css|js)$/)) {
+    event.respondWith(
+      caches.match(request).then((cachedResponse) => {
+        const networkFetch = fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const responseClone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
+            }
+            return networkResponse;
+          })
+          .catch(() => cachedResponse || new Response('Asset unavailable offline', { status: 503 }));
+        return cachedResponse || networkFetch;
+      })
     );
     return;
   }

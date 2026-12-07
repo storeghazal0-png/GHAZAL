@@ -1,4 +1,5 @@
 import { randomBytes, createHash, createHmac, timingSafeEqual } from 'crypto';
+import { cache } from 'react';
 import { prisma } from './db';
 import { cookies } from 'next/headers';
 
@@ -333,7 +334,7 @@ async function isAuthorizedTerminalKey(key: string): Promise<boolean> {
   }
 }
 
-export async function getCurrentSession() {
+export const getCurrentSession = cache(async function getCurrentSession() {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value || cookieStore.get('dahab_session')?.value;
@@ -346,7 +347,7 @@ export async function getCurrentSession() {
   } catch {
     return null;
   }
-}
+});
 
 export async function getOrCreateResilientCashierSession() {
   try {

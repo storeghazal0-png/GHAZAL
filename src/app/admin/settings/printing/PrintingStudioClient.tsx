@@ -56,6 +56,7 @@ import {
   printReceiptHtmlDocument,
   UnifiedReceiptPreview,
 } from '@/components/UnifiedReceiptPreview';
+import { printReceiptUnified } from '@/lib/pos-print';
 import { BarcodeSvg } from '@/components/BarcodeSvg';
 import {
   confirmSuccessfulPrintSettings,
@@ -554,41 +555,28 @@ export default function PrintingStudioClient({
   const handleTestPrint = async (mode: 'print' | 'pdf' = 'print') => {
     setPrintingTest(true);
     try {
-      const rendered = renderReceiptHtmlDocument(settings, selectedScenario.data);
+      const rendered = renderReceiptHtmlDocument(settings, selectedScenario.data, {
+        assetBaseUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
       const electronAPI = (window as any)?.electronAPI;
 
-      if (
-        mode === 'print' &&
-        electronAPI?.printReceipt &&
-        (settings.printEngine === 'windows-normal' ||
-          settings.printEngine === 'windows-silent' ||
-          settings.printEngine === 'escpos')
-      ) {
-        const result = await electronAPI.printReceipt({
-          invoiceNumber: selectedScenario.data.invoiceNumber,
-          reference: selectedScenario.data.reference,
-          date: selectedScenario.data.createdAtIso,
-          cashierName: selectedScenario.data.cashierName,
-          paymentMethod: selectedScenario.data.paymentMethodCode,
-          items: selectedScenario.data.items.map((it) => ({
-            name: it.name,
-            quantity: it.quantity,
-            unitPriceFils: it.unitPriceFils,
-            totalFils: it.lineTotalFils,
-          })),
-          subtotalFils: selectedScenario.data.subtotalFils,
-          taxFils: 0,
-          discountFils: selectedScenario.data.discountFils,
-          grossTotalFils: selectedScenario.data.finalTotalFils,
-          renderedHtml: rendered.documentHtml,
-          settingsVersion: settings.version,
+      if (mode === 'print') {
+        const result = await printReceiptUnified({
           settings,
+          renderData: selectedScenario.data,
         });
-        if (result?.success) {
+        if (result.success) {
           setShowPrintConfirmBar(true);
-          showNotice('info', 'تم إرسال الفاتورة التجريبية إلى الطابعة. تحقق من الورقة المطبوعة.');
-          return;
+          showNotice(
+            'success',
+            result.usedDesktop
+              ? `تم إرسال الفاتورة التجريبية إلى الطابعة (${result.printerName || settings.printerName}).`
+              : 'تم إرسال الفاتورة التجريبية للطباعة بدون إنشاء فاتورة مبيعات'
+          );
+        } else {
+          showNotice('error', result.error || 'تعذر فتح نافذة الطباعة التجريبية');
         }
+        return;
       }
 
       if (mode === 'pdf' && electronAPI?.exportReceiptPdf) {
@@ -619,13 +607,7 @@ export default function PrintingStudioClient({
 
       const ok = await printReceiptHtmlDocument(rendered.documentHtml);
       if (ok) {
-        if (mode === 'print') setShowPrintConfirmBar(true);
-        showNotice(
-          'success',
-          mode === 'pdf'
-            ? 'اختر "حفظ كـ PDF" لحفظ التصميم بنفس المقاس والخطوط'
-            : 'تم إرسال الفاتورة التجريبية للطباعة بدون إنشاء فاتورة مبيعات'
-        );
+        showNotice('success', 'اختر "حفظ كـ PDF" لحفظ التصميم بنفس المقاس والخطوط');
       } else {
         showNotice('error', 'تعذر فتح نافذة الطباعة التجريبية');
       }
