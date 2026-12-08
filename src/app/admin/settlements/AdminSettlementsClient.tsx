@@ -77,6 +77,10 @@ import {
 import { formatJordanDateTime, getJordanNowFormatted } from '@/lib/date';
 import { getSaleDetailsForReceipt } from '@/actions/pos';
 import { ResetAccountsButton } from '@/components/ResetAccountsButton';
+import { useRouter } from 'next/navigation';
+import { deleteInvoiceAction, ProfitData } from '@/actions/admin-accounting';
+import { summarizeProfit, ProfitRecord } from '@/lib/sale-accounting';
+import CostCorrectionPanel from './CostCorrectionPanel';
 
 interface Props {
   initialData: {
@@ -89,6 +93,8 @@ interface Props {
       totalStockCostFils: number;
       reorderNeededCount: number;
       openVariancesFils: number;
+      drawerCashInFils?: number;
+      drawerCashRefundsFils?: number;
     };
     inventory: StoreInventoryItem[];
     cashSales: CashSaleRecord[];
@@ -119,8 +125,11 @@ interface Props {
     expenses: any[];
     vouchers: any[];
     productAnalytics?: ProductSalesAnalyticsResult;
+    profitRecords?: ProfitRecord[];
   };
   printingSettings?: PrintingSettingsRecord;
+  profitData?: ProfitData;
+  isAdmin?: boolean;
 }
 
 type TabType = 'cash_sales' | 'online_sales' | 'delivery' | 'cash_expenses' | 'invoices' | 'pnl' | 'reports';
@@ -161,7 +170,9 @@ const SETTLEMENT_TABS_LIST: { id: TabType; q: string; num: string; label: string
   { id: 'reports', q: 'reports', num: '7', label: 'التقارير المالية والتحليلات', icon: BarChart3 },
 ];
 
-export default function AdminSettlementsClient({ initialData, currentUserRole, initialQueryParam, reportsData, printingSettings }: Props) {
+export default function AdminSettlementsClient({ initialData, currentUserRole, initialQueryParam, reportsData, printingSettings, profitData, isAdmin }: Props) {
+  const router = useRouter();
+  const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
   const [data, setData] = useState(initialData);
 
   useEffect(() => {
@@ -173,17 +184,8 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
 
   // Exact CPA Cash Drawer Reconciliation Variables (Opening + Sales - Refunds - Expenses)
   const drawerOpeningCashFils = 50000; // 50.000 JOD standard float
-  const drawerCashSalesFils = useMemo(() => {
-    return data.cashSales
-      .filter(s => (s.paymentMethod?.includes('نقد') || s.paymentMethod === 'CASH') && !s.isRefunded && s.status !== 'REFUNDED')
-      .reduce((acc, s) => acc + (s.totalFils || 0), 0);
-  }, [data.cashSales]);
-
-  const drawerCashRefundsFils = useMemo(() => {
-    return data.cashSales
-      .filter(s => s.isRefunded || s.status === 'REFUNDED')
-      .reduce((acc, s) => acc + ((s as any).refundAmountFils || s.totalFils || 0), 0);
-  }, [data.cashSales]);
+  const drawerCashSalesFils = data.kpis.drawerCashInFils || 0;
+  const drawerCashRefundsFils = data.kpis.drawerCashRefundsFils || 0;
 
   const drawerCashExpensesFils = useMemo(() => {
     return data.cashExpenses.reduce((acc, e) => acc + (e.amountFils || 0), 0);
@@ -647,6 +649,26 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
   const totalFilteredInvoicesFils = useMemo(() => {
     return filteredInvoices.reduce((acc: number, inv: any) => acc + (inv.grossTotalFils || 0), 0);
   }, [filteredInvoices]);
+
+  const handleDeleteInvoice = async (inv: any) => {
+    const where = inv.source === 'POS' ? 'من سجل الإدارة والكاشير والتقارير' : 'مع طلب المتجر المرتبط بها';
+    if (!window.confirm(`حذف الفاتورة ${inv.number} نهائياً ${where}؟\nلا يمكن التراجع عن هذه العملية.`)) return;
+    setDeletingInvoiceId(inv.id);
+    try {
+      const res = await deleteInvoiceAction({ id: inv.id, number: inv.number });
+      if (res.success) {
+        setData((prev) => ({ ...prev, invoices: (prev.invoices || []).filter((i: any) => i.id !== inv.id) }));
+        showToast(`تم حذف الفاتورة ${inv.number}`);
+        router.refresh();
+      } else {
+        window.alert(res.error);
+      }
+    } catch {
+      window.alert('تعذر الاتصال بالخادم، لم تُحذف الفاتورة');
+    } finally {
+      setDeletingInvoiceId(null);
+    }
+  };
 
   const handleViewReceipt = async (invNumber: string) => {
     setLoadingReceipt(true);
@@ -2960,6 +2982,11 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                         <td className="p-3.5 text-slate-700">{inv.cashierName}</td>
                         <td className="p-3.5 text-center font-mono font-black text-slate-900 text-sm">
                           {formatMoney(inv.grossTotalFils)} د.أ
+                          {inv.refundedFils > 0 && (
+                            <span className="block text-[10px] text-rose-600 font-bold">
+                              من أصل {formatMoney(inv.originalTotalFils || 0)} · المرتجع {formatMoney(inv.refundedFils)}
+                            </span>
+                          )}
                         </td>
                         <td className="p-3.5 text-center">
                           {inv.isRefunded || inv.paymentStatus === 'REFUNDED' ? (
@@ -2990,6 +3017,17 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                               <Eye className="w-3.5 h-3.5" />
                               <span>معاينة</span>
                             </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteInvoice(inv)}
+                                disabled={deletingInvoiceId !== null}
+                                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold rounded-xl text-xs transition cursor-pointer disabled:opacity-50"
+                                title="حذف الفاتورة نهائياً"
+                              >
+                                {deletingInvoiceId === inv.id ? 'جارٍ الحذف…' : 'حذف'}
+                              </button>
+                            )}
                             {inv.source === 'STOREFRONT' && (
                               <Link
                                 href={`/ar/invoice/${inv.id || inv.number}`}
@@ -3025,56 +3063,66 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
           const isPosOnly = pnlChannelFilter === 'POS';
           const isOnlineOnly = pnlChannelFilter === 'ONLINE';
 
-          // Period multiplier & Label
-          let periodFactor = 1.0;
-          let periodLabel = 'هذا الشهر (30 يوم)';
+          // Period window (Jordan calendar days) & label
+          const daysAgo = (n: number) => formatJordanDateTime(new Date(Date.now() - n * 86400000)).slice(0, 10);
+          const today = daysAgo(0);
+          let from = '';
+          let to = '';
+          let periodLabel = 'كامل الفترة (جميع السجلات)';
           if (pnlPeriodFilter === 'TODAY') {
-            periodFactor = 0.05;
-            periodLabel = 'اليوم (24 ساعة)';
+            from = today;
+            periodLabel = 'اليوم';
           } else if (pnlPeriodFilter === 'WEEK') {
-            periodFactor = 0.25;
-            periodLabel = 'هذا الأسبوع (7 أيام)';
+            from = daysAgo(6);
+            periodLabel = 'آخر 7 أيام';
+          } else if (pnlPeriodFilter === 'MONTH') {
+            from = daysAgo(29);
+            periodLabel = 'آخر 30 يوماً';
           } else if (pnlPeriodFilter === 'QUARTER') {
-            periodFactor = 3.0;
-            periodLabel = 'هذا الربع (3 أشهر)';
-          } else if (pnlPeriodFilter === 'ALL') {
-            periodFactor = 3.8;
-            periodLabel = 'كامل الفترة (جميع السجلات)';
+            from = daysAgo(89);
+            periodLabel = 'آخر 3 أشهر';
           } else if (pnlPeriodFilter === 'CUSTOM') {
+            from = pnlStartDate;
+            to = pnlEndDate;
             periodLabel = pnlStartDate && pnlEndDate ? `مخصص: من ${pnlStartDate} إلى ${pnlEndDate}` : 'فترة مخصصة';
-            periodFactor = 1.0;
           }
+          const inPeriod = (date?: string) => {
+            const day = (date || '').slice(0, 10);
+            return (!from || day >= from) && (!to || day <= to);
+          };
 
-          // Base Gross Sales
-          const posSalesFils = isOnlineOnly ? 0 : Math.round((data.kpis.cashSalesTotalFils || 793600) * periodFactor);
-          const onlineSalesFils = isPosOnly ? 0 : Math.round((data.kpis.onlineSalesTotalFils || 486400) * periodFactor);
-          const totalGrossSales = posSalesFils + onlineSalesFils;
+          const records = (profitData?.records || []).filter(
+            (r) => pnlChannelFilter === 'ALL' || r.channel === pnlChannelFilter
+          );
+          const profit = summarizeProfit(records, { from: from || undefined, to: to || undefined });
 
-          // Cost of Goods Sold (COGS)
-          const posCogsFils = Math.round(posSalesFils * 0.61);
-          const onlineCogsFils = Math.round(onlineSalesFils * 0.66);
-          const totalCogsFils = posCogsFils + onlineCogsFils;
-
-          // Gross Profit
-          const posGrossProfitFils = posSalesFils - posCogsFils;
-          const onlineGrossProfitFils = onlineSalesFils - onlineCogsFils;
-          const totalGrossProfitFils = Math.max(0, totalGrossSales - totalCogsFils);
-          const overallGrossMargin = totalGrossSales > 0 ? Math.round((totalGrossProfitFils / totalGrossSales) * 100) : 0;
+          const posSalesFils = profit.pos.revenueFils;
+          const onlineSalesFils = profit.online.revenueFils;
+          const totalGrossSales = profit.all.revenueFils;
+          const posCogsFils = profit.pos.costFils;
+          const onlineCogsFils = profit.online.costFils;
+          const totalCogsFils = profit.all.costFils;
+          const posGrossProfitFils = profit.pos.grossProfitFils;
+          const onlineGrossProfitFils = profit.online.grossProfitFils;
+          const totalGrossProfitFils = profit.all.grossProfitFils;
+          const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+          const overallGrossMargin = percent(totalGrossProfitFils, totalGrossSales);
+          const periodExpenses = operatingExpensesList.filter((e) => inPeriod(e.date));
 
           // Dedicated Operating Expenses (إيجار المحل، الكهرباء، الفواتير، ومصروفات الكاش والتوصيل)
-          const rentExpensesFils = operatingExpensesList
+          const rentExpensesFils = periodExpenses
             .filter(e => e.category === 'إيجار المحل' || e.category === 'إيجار المعرض' || e.beneficiary?.includes('إيجار'))
             .reduce((acc, e) => acc + (e.amountFils || 0), 0);
 
-          const electricityExpensesFils = operatingExpensesList
+          const electricityExpensesFils = periodExpenses
             .filter(e => e.category === 'فواتير الكهرباء' || e.category === 'كهرباء وإنارة' || e.beneficiary?.includes('كهرباء'))
             .reduce((acc, e) => acc + (e.amountFils || 0), 0);
 
-          const billsExpensesFils = operatingExpensesList
+          const billsExpensesFils = periodExpenses
             .filter(e => e.category === 'فواتير المياه والإنترنت' || e.category === 'استضافة وبرمجيات' || e.beneficiary?.includes('مياه') || e.beneficiary?.includes('إنترنت') || e.beneficiary?.includes('فاتورة'))
             .reduce((acc, e) => acc + (e.amountFils || 0), 0);
 
-          const otherOpexFils = operatingExpensesList
+          const otherOpexFils = periodExpenses
             .filter(e => 
               e.category !== 'إيجار المحل' && 
               e.category !== 'إيجار المعرض' && 
@@ -3090,14 +3138,14 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
             )
             .reduce((acc, e) => acc + (e.amountFils || 0), 0);
 
-          const deliveryFeesFils = isPosOnly ? 0 : (filteredBatchTotals.fees || data.deliverySettlement.deliveryFeesDeductibleFils || 12000);
+          const effectiveDeliveryFeesFils = isPosOnly ? 0 : courierBatches
+            .filter((batch) => inPeriod(batch.createdAt))
+            .reduce((acc, batch) => acc + (batch.totalDeliveryFeeFils || 0), 0);
 
-          // Scaled for the period
-          const effectiveRentFils = Math.round(rentExpensesFils * periodFactor);
-          const effectiveElecFils = Math.round(electricityExpensesFils * periodFactor);
-          const effectiveBillsFils = Math.round(billsExpensesFils * periodFactor);
-          const effectiveOtherOpexFils = Math.round(otherOpexFils * periodFactor);
-          const effectiveDeliveryFeesFils = Math.round(deliveryFeesFils * periodFactor);
+          const effectiveRentFils = rentExpensesFils;
+          const effectiveElecFils = electricityExpensesFils;
+          const effectiveBillsFils = billsExpensesFils;
+          const effectiveOtherOpexFils = otherOpexFils;
 
           // Total OPEX to deduct from Gross Profit
           const totalOperatingExpensesFils = 
@@ -3111,67 +3159,18 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
           const netOperatingProfitFils = totalGrossProfitFils - totalOperatingExpensesFils;
           const netProfitMargin = totalGrossSales > 0 ? Math.round((netOperatingProfitFils / totalGrossSales) * 100) : 0;
 
-          // Detailed Category Breakdown
-          const categoryBreakdowns = [
-            {
-              id: 'makeup',
-              nameAr: 'المكياج ومستحضرات التجميل (Makeup)',
-              icon: '💄',
-              salesShare: 0.48,
-              salesFils: Math.round(totalGrossSales * 0.48),
-              cogsRate: 0.60,
-              unitsSold: Math.round(420 * periodFactor),
-              topItems: 'أحمر شفاه مايبيلين فينيل، ماسكارا تلسكوبيك، كريم أساس إنفاليبل، بودرة هدى بيوتي',
-              contributionProfitRate: 52
-            },
-            {
-              id: 'skincare',
-              nameAr: 'العناية بالبشرة والوجه (Skincare)',
-              icon: '🧴',
-              salesShare: 0.24,
-              salesFils: Math.round(totalGrossSales * 0.24),
-              cogsRate: 0.62,
-              unitsSold: Math.round(195 * periodFactor),
-              topItems: 'سيروم لوريال هيالورونيك، سيروم ذا أورديناري نياسيناميد، كريم سيرافي المرطب',
-              contributionProfitRate: 24
-            },
-            {
-              id: 'perfumes',
-              nameAr: 'العطور الفاخرة والفرنسية (Fragrances)',
-              icon: '✨',
-              salesShare: 0.14,
-              salesFils: Math.round(totalGrossSales * 0.14),
-              cogsRate: 0.65,
-              unitsSold: Math.round(62 * periodFactor),
-              topItems: 'عطر سان لوران ليبر أو دو برفيوم، عطور التسترات الأصلية والشرقية',
-              contributionProfitRate: 13
-            },
-            {
-              id: 'haircare',
-              nameAr: 'العناية بالشعر والمعالجات (Haircare)',
-              icon: '💆‍♀️',
-              salesShare: 0.09,
-              salesFils: Math.round(totalGrossSales * 0.09),
-              cogsRate: 0.68,
-              unitsSold: Math.round(84 * periodFactor),
-              topItems: 'مجموعات الكيراتين، شامبو وسيروم إلفيف، زيوت التغذية والترميم',
-              contributionProfitRate: 7
-            },
-            {
-              id: 'accessories',
-              nameAr: 'الإكسسوارات وأدوات التجميل (Tools & Accessories)',
-              icon: '🪞',
-              salesShare: 0.05,
-              salesFils: Math.round(totalGrossSales * 0.05),
-              cogsRate: 0.55,
-              unitsSold: Math.round(110 * periodFactor),
-              topItems: 'إسفنجات دمج بيوتي بلندر، مجموعات فرش الوجه والعيون، مرايا وملاقط',
-              contributionProfitRate: 4
-            }
-          ];
-
           return (
+            <div className="space-y-4">
+            {isAdmin && profitData && <CostCorrectionPanel rows={profitData.variants} />}
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 space-y-6 shadow-sm print:border-black print:p-0 print:shadow-none">
+              {!isAdmin && (
+                <div className="p-3 rounded-xl bg-amber-50 text-amber-900 text-xs font-bold">أرقام الأرباح والتكلفة تظهر للمدير فقط.</div>
+              )}
+              {profit.all.uncostedRevenueFils > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                  مبيعات بقيمة {formatMoney(profit.all.uncostedRevenueFils)} د.أ ليس لها سعر تكلفة، لذلك الربح المعروض أعلى من الحقيقي. أدخل التكلفة من جدول «تعديل تكلفة الأصناف».
+                </div>
+              )}
               {/* P&L Interactive Filter Bar (?q=financial-summary) */}
               <div className="print:hidden bg-slate-50 p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-slate-200 gap-2">
@@ -3371,7 +3370,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                     <div className="text-xl font-black font-mono text-rose-700 print:text-black">
                       -{formatMoney(totalCogsFils)} د.أ
                     </div>
-                    <span className="text-[10px] text-rose-600 mt-1 block print:text-black">متوسط تكلفة ~63%</span>
+                    <span className="text-[10px] text-rose-600 mt-1 block print:text-black">متوسط تكلفة {percent(totalCogsFils, totalGrossSales)}%</span>
                   </div>
 
                   <div className="bg-purple-50 p-4 rounded-2xl border border-purple-200 print:bg-white print:border-black">
@@ -3419,7 +3418,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                         </div>
                       </div>
                       <span className="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-200 print:border-black">
-                        حصة {Math.round((posSalesFils / totalGrossSales) * 100)}% من المبيعات
+                        حصة {percent(posSalesFils, totalGrossSales)}% من المبيعات
                       </span>
                     </div>
 
@@ -3439,9 +3438,9 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                     </div>
 
                     <div className="flex justify-between items-center text-xs font-bold text-slate-600 pt-1">
-                      <span>هامش ربح مبيعات المحل: <span className="font-mono text-emerald-700">~39%</span></span>
-                      <span>عدد فواتير المعرض: <span className="font-mono text-slate-900">{data.cashSales.length || 78} فاتورة</span></span>
-                      <span>متوسط سلة الشراء: <span className="font-mono text-slate-900">{((posSalesFils / Math.max(1, data.cashSales.length || 78)) / 1000).toFixed(3)} د.أ</span></span>
+                      <span>هامش ربح مبيعات المحل: <span className="font-mono text-emerald-700">{percent(posGrossProfitFils, posSalesFils)}%</span></span>
+                      <span>عدد فواتير المعرض: <span className="font-mono text-slate-900">{profit.pos.count} فاتورة</span></span>
+                      <span>متوسط سلة الشراء: <span className="font-mono text-slate-900">{((posSalesFils / Math.max(1, profit.pos.count)) / 1000).toFixed(3)} د.أ</span></span>
                     </div>
                   </div>
 
@@ -3458,7 +3457,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                         </div>
                       </div>
                       <span className="px-2.5 py-1 rounded-full text-xs font-black bg-blue-100 text-blue-800 border border-blue-200 print:border-black">
-                        حصة {Math.round((onlineSalesFils / totalGrossSales) * 100)}% من المبيعات
+                        حصة {percent(onlineSalesFils, totalGrossSales)}% من المبيعات
                       </span>
                     </div>
 
@@ -3478,9 +3477,9 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                     </div>
 
                     <div className="flex justify-between items-center text-xs font-bold text-slate-600 pt-1">
-                      <span>هامش ربح المتجر: <span className="font-mono text-blue-700">~34%</span></span>
-                      <span>عدد طلبيات الشحن: <span className="font-mono text-slate-900">{data.onlineOrders.length || 32} طلبية</span></span>
-                      <span>متوسط قيمة الطلب: <span className="font-mono text-slate-900">{((onlineSalesFils / Math.max(1, data.onlineOrders.length || 32)) / 1000).toFixed(3)} د.أ</span></span>
+                      <span>هامش ربح المتجر: <span className="font-mono text-blue-700">{percent(onlineGrossProfitFils, onlineSalesFils)}%</span></span>
+                      <span>عدد طلبيات الشحن: <span className="font-mono text-slate-900">{profit.online.count} طلبية</span></span>
+                      <span>متوسط قيمة الطلب: <span className="font-mono text-slate-900">{((onlineSalesFils / Math.max(1, profit.online.count)) / 1000).toFixed(3)} د.أ</span></span>
                     </div>
                   </div>
                 </div>
@@ -3492,9 +3491,6 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                   <h4 className="text-xs font-black text-slate-500 uppercase tracking-wider">
                     3. أرباح ومبيعات الأقسام والتصنيفات بالتفصيل الممل (Category-Level Profit Breakdown)
                   </h4>
-                  <span className="text-xs font-bold text-[#E6007E]">
-                    قسم المكياج هو المحرك الأساسي لأرباح المحل بنسبة 52% من الأرباح الإجمالية
-                  </span>
                 </div>
 
                 <div className="overflow-x-auto border border-slate-200 rounded-2xl print:border-black">
@@ -3512,56 +3508,35 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-medium">
-                      {categoryBreakdowns.map((cat) => {
-                        const catCogs = Math.round(cat.salesFils * cat.cogsRate);
-                        const catProfit = cat.salesFils - catCogs;
-                        const marginPercent = Math.round((catProfit / Math.max(1, cat.salesFils)) * 100);
-
-                        return (
-                          <tr key={cat.id} className={cat.id === 'makeup' ? 'bg-pink-50/40 font-bold' : 'hover:bg-slate-50/70'}>
-                            <td className="p-3.5">
-                              <div className="flex items-center gap-2">
-                                <span className="text-base">{cat.icon}</span>
-                                <div>
-                                  <span className="font-extrabold text-slate-900 block">{cat.nameAr}</span>
-                                  {cat.id === 'makeup' && (
-                                    <span className="text-[10px] text-[#E6007E] font-bold">الأكثر طلباً ومبيعاً في صالة المعرض</span>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="p-3.5 text-center font-mono font-bold text-slate-800">
-                              {cat.unitsSold} قطعة
-                            </td>
-                            <td className="p-3.5 text-center font-mono font-black text-slate-900">
-                              {formatMoney(cat.salesFils)} د.أ
-                            </td>
-                            <td className="p-3.5 text-center font-mono text-rose-600 print:text-black">
-                              -{formatMoney(catCogs)} د.أ
-                            </td>
-                            <td className="p-3.5 text-center font-mono font-black text-emerald-700 print:text-black text-sm">
-                              {formatMoney(catProfit)} د.أ
-                            </td>
-                            <td className="p-3.5 text-center">
-                              <span className="inline-block px-2 py-0.5 rounded-full font-mono font-black text-xs bg-emerald-100 text-emerald-800 border border-emerald-200 print:border-black">
-                                {marginPercent}%
-                              </span>
-                            </td>
-                            <td className="p-3.5 text-center font-bold text-slate-800">
-                              <span className="font-mono font-black text-[#E6007E]">{cat.contributionProfitRate}%</span> من الأرباح
-                            </td>
-                            <td className="p-3.5 text-[11px] text-slate-600 max-w-xs">
-                              {cat.topItems}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                      {profit.categories.map((cat) => (
+                        <tr key={cat.name} className="hover:bg-slate-50/70">
+                          <td className="p-3.5 font-extrabold text-slate-900">{cat.name}</td>
+                          <td className="p-3.5 text-center font-mono font-bold text-slate-800">{cat.units} قطعة</td>
+                          <td className="p-3.5 text-center font-mono font-black text-slate-900">{formatMoney(cat.revenueFils)} د.أ</td>
+                          <td className="p-3.5 text-center font-mono text-rose-600 print:text-black">-{formatMoney(cat.costFils)} د.أ</td>
+                          <td className="p-3.5 text-center font-mono font-black text-emerald-700 print:text-black text-sm">{formatMoney(cat.grossProfitFils)} د.أ</td>
+                          <td className="p-3.5 text-center">
+                            <span className="inline-block px-2 py-0.5 rounded-full font-mono font-black text-xs bg-emerald-100 text-emerald-800 border border-emerald-200 print:border-black">
+                              {percent(cat.grossProfitFils, cat.revenueFils)}%
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-center font-bold text-slate-800">
+                            <span className="font-mono font-black text-[#E6007E]">{percent(cat.grossProfitFils, totalGrossProfitFils)}%</span> من الأرباح
+                          </td>
+                          <td className="p-3.5 text-[11px] text-slate-600 max-w-xs">{cat.topItems.join('، ')}</td>
+                        </tr>
+                      ))}
+                      {profit.categories.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="p-6 text-center text-slate-400 font-bold">لا توجد مبيعات في هذه الفترة</td>
+                        </tr>
+                      )}
                     </tbody>
                     <tfoot className="bg-slate-900 text-white font-black text-xs print:bg-white print:text-black print:border-t-2 print:border-black">
                       <tr>
                         <td className="p-3.5">الإجمالي الشامل لكافة الأقسام</td>
                         <td className="p-3.5 text-center font-mono">
-                          {categoryBreakdowns.reduce((acc, c) => acc + c.unitsSold, 0)} قطعة
+                          {profit.all.units} قطعة
                         </td>
                         <td className="p-3.5 text-center font-mono">
                           {formatMoney(totalGrossSales)} د.أ
@@ -3632,15 +3607,16 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
                     <span className="font-mono font-black text-purple-700 print:text-black text-sm">{overallGrossMargin}%</span>
                   </div>
                   <div className="p-3 bg-white rounded-xl border border-slate-200 print:border-black">
-                    <span className="text-slate-500 text-[10px] block">معدل تغطية السيولة النقدية</span>
-                    <span className="font-mono font-black text-emerald-700 print:text-black text-sm">3.8x</span>
+                    <span className="text-slate-500 text-[10px] block">القطع المباعة (بعد المرتجعات)</span>
+                    <span className="font-mono font-black text-emerald-700 print:text-black text-sm">{profit.all.units}</span>
                   </div>
                   <div className="p-3 bg-white rounded-xl border border-slate-200 print:border-black">
                     <span className="text-slate-500 text-[10px] block">نقطة التعادل التشغيلية</span>
-                    <span className="font-mono font-black text-slate-900 text-sm">{formatMoney(Math.round(totalOperatingExpensesFils / (overallGrossMargin / 100)))} د.أ</span>
+                    <span className="font-mono font-black text-slate-900 text-sm">{overallGrossMargin > 0 ? `${formatMoney(Math.round(totalOperatingExpensesFils / (overallGrossMargin / 100)))} د.أ` : '—'}</span>
                   </div>
                 </div>
               </div>
+            </div>
             </div>
           );
         })()}
@@ -3655,6 +3631,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
               expenses={reportsData?.expenses || []}
               vouchers={reportsData?.vouchers || []}
               productAnalytics={reportsData?.productAnalytics}
+              profitRecords={reportsData?.profitRecords}
             />
           </div>
         )}

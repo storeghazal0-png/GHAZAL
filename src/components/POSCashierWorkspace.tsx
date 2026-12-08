@@ -17,6 +17,7 @@ import {
   removeOfflineSale, 
   updateOfflineSaleStatus, 
   addSaleToLocalHistory, 
+  removeDeletedSalesFromLocalLedger,
   getLocalSalesHistory,
   applyAccountingResetToLocalLedger,
   OfflineSaleItem
@@ -2080,6 +2081,8 @@ export function POSCashierWorkspace({
       const resetAt: string | null = res?.lastAccountingResetAt || null;
       await applyServerAccountingReset(resetAt);
       const resetCutoff = resetAt ? Date.parse(resetAt) : NaN;
+      // Same for invoices the admin deleted one by one.
+      await removeDeletedSalesFromLocalLedger(res && 'deletedSaleKeys' in res ? res.deletedSaleKeys : null);
 
       const [idbHistory, offlineQueue] = await Promise.all([
         getLocalSalesHistory().catch(() => []),

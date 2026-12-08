@@ -500,3 +500,47 @@ export async function applyAccountingResetToLocalLedger(resetAtIso: string | nul
 
   return removed;
 }
+
+/**
+ * Removes this device's copies of invoices the admin deleted, matched one by one
+ * by key. Everything else, including sales still waiting to upload, is kept.
+ */
+export async function removeDeletedSalesFromLocalLedger(keys: string[] | null | undefined): Promise<void> {
+  if (typeof window === 'undefined' || !keys?.length) return;
+  const deleted = new Set(keys);
+  const isDeleted = (s: any) =>
+    [s?.id, s?.saleId, s?.reference, s?.serverReference].some((k) => k && deleted.has(k));
+
+  for (const lsKey of ['ghazal_pos_sales_history', 'ghazal_pos_offline_queue']) {
+    try {
+      const stored = JSON.parse(localStorage.getItem(lsKey) || '[]');
+      if (Array.isArray(stored)) {
+        localStorage.setItem(lsKey, JSON.stringify(stored.filter((s: any) => !isDeleted(s))));
+      }
+    } catch {}
+  }
+
+  const db = await getPOSDatabase();
+  if (!db) return;
+  const storeNames = ['offline_queue', 'sales_history'].filter((name) => db.objectStoreNames.contains(name));
+  if (!storeNames.length) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(storeNames, 'readwrite');
+      for (const name of storeNames) {
+        const cursorReq = tx.objectStore(name).openCursor();
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (!cursor) return;
+          if (isDeleted(cursor.value)) cursor.delete();
+          cursor.continue();
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}

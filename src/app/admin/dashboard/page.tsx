@@ -1,3 +1,4 @@
+import { remainingLines, summarizeSale } from '@/lib/sale-accounting';
 import React from 'react';
 import { requireAuth } from '@/lib/dal';
 import { prisma } from '@/lib/db';
@@ -38,11 +39,11 @@ const AdminDashboardPage = async ({
     const [dbOrders, dbProducts, dbSales, dbRecentSales, dbRecentOrders, dbProductsData] = await Promise.all([
       prisma.order.count({ where: dateFilter }),
       prisma.product.count(),
-      prisma.sale.findMany({ where: dateFilter, select: { total: true } }),
+      prisma.sale.findMany({ where: dateFilter, include: { items: true, returns: { include: { items: true } } } }),
       prisma.sale.findMany({
         orderBy: { createdAt: 'desc' },
         take: 5,
-        include: { employee: { select: { name: true } }, items: true }
+        include: { employee: { select: { name: true } }, items: true, returns: { include: { items: true } } }
       }),
       prisma.order.findMany({
         orderBy: { createdAt: 'desc' },
@@ -55,30 +56,23 @@ const AdminDashboardPage = async ({
     totalOrders = dbOrders;
     totalProducts = dbProducts;
     totalSales = dbSales;
-    recentSales = dbRecentSales;
+    recentSales = dbRecentSales.map((s) => ({ ...s, total: summarizeSale(s).netTotalFils }));
     recentOrders = dbRecentOrders;
     dbProductsList = dbProductsData;
   } catch (err) {
     console.warn('Prisma dashboard metrics skipped or offline:', err);
   }
 
-  const totalSalesRevenue = totalSales.reduce((acc, s) => acc + s.total, 0);
+  const totalSalesRevenue = totalSales.reduce((acc, s) => acc + summarizeSale(s).netTotalFils, 0);
 
   // Calculate Product Sales Breakdown (POS Cash vs Online Store)
   let saleItems: any[] = [];
   let orderItems: any[] = [];
   try {
     const [dbSaleItems, dbOrderItems] = await Promise.all([
-      prisma.saleItem.findMany({
-        where: { sale: { status: 'COMPLETED' } },
-        select: {
-          name: true,
-          sku: true,
-          quantity: true,
-          unitPrice: true,
-          total: true,
-        }
-      }),
+      prisma.sale
+        .findMany({ where: { status: 'COMPLETED' }, include: { items: true, returns: { include: { items: true } } } })
+        .then((sales) => sales.flatMap((s) => remainingLines(s)).filter((l) => l.quantity > 0)),
       prisma.orderItem.findMany({
         where: { order: { status: { not: 'CANCELLED' } } },
         select: {

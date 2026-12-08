@@ -1,9 +1,11 @@
 'use server';
 
 import { prisma } from '@/lib/db';
-import { requireAuth } from '@/lib/dal';
+import { requireAdmin, requirePermission } from '@/lib/dal';
 import { revalidatePath } from 'next/cache';
+import { unstable_rethrow } from 'next/navigation';
 import { formatJordanDateTime } from '@/lib/date';
+import { remainingLines, saleCashFlow, saleProfitLines, summarizeSale } from '@/lib/sale-accounting';
 import { getDemoOrderById } from '@/lib/orders-catalog';
 import {
   calculateCashDrawerReconciliation,
@@ -14,6 +16,18 @@ import {
   filsToDisplay,
   jodToFils
 } from '@/lib/money';
+
+// ====================================================================
+// AUTHORIZATION
+// كل دالة مصدّرة من ملف 'use server' يمكن استدعاؤها مباشرة من المتصفح،
+// لذلك تبدأ كل واحدة بفحص صلاحية خاص بها:
+//   pos:access      ما تستخدمه شاشات الكاشير (البيع، مصروف الدرج، إرساليات التوصيل)
+//   manage:finance  التسويات والتوريدات والمشتريات والمصاريف
+//   manage:products الجرد وإظهار المنتجات
+//   manage:settings شركات التوصيل
+//   requireAdmin    اعتماد الجرد
+// المدير يمر من كل الفحوص، والكاشير يمر من pos:* فقط (انظر src/lib/dal.ts).
+// ====================================================================
 
 // ====================================================================
 // TYPES & DATA STRUCTURES FOR SINGLE-STORE INVENTORY & SETTLEMENTS
@@ -55,6 +69,7 @@ export interface CashSaleRecord {
   isRefunded?: boolean;
   isModified?: boolean;
   refundAmountFils?: number;
+  originalTotalFils?: number;
   notes?: string | null;
 }
 
@@ -447,6 +462,9 @@ async function saveCourierCompaniesToDb(companies: CourierCompany[]): Promise<vo
 // ====================================================================
 
 export async function getSettlementsDashboardData(channelFilter?: string) {
+  // الكاشير يحتاجها لشاشة /pos/deliveries، وتُحجب عنه الأقسام المالية أسفل الدالة.
+  const session = await requirePermission('pos:access');
+  const isCashier = session.employee?.role?.name?.toUpperCase() === 'CASHIER';
   const currentChannel: StoreChannel = (channelFilter === 'POS' || channelFilter === 'ONLINE') ? channelFilter : 'ALL';
 
   // 1. Compile inventory list from real database products
@@ -506,6 +524,9 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
   // 2. Fetch real POS sales from DB
   let realCashSalesList: CashSaleRecord[] = [];
   let dbSalesTotalFils = 0;
+  let dbSalesCostFils = 0;
+  let drawerCashInFils = 0;
+  let drawerCashRefundsFils = 0;
 
   try {
     const dbSales = await prisma.sale.findMany({
@@ -514,17 +535,26 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
         NOT: { reference: { startsWith: 'SALE-ORD-' } }
       },
       orderBy: { createdAt: 'desc' },
-      take: 100,
       include: {
         items: true,
         payments: true,
+        returns: { include: { items: true } },
         employee: { select: { name: true } },
-        invoice: { select: { number: true } }
+        invoice: { select: { number: true, taxModeSnapshot: true, cashAppliedFils: true, cardAppliedFils: true } }
       }
     });
 
     if (dbSales && dbSales.length > 0) {
-      realCashSalesList = dbSales.map(s => {
+      // Totals cover every sale; only the table below is limited to the latest 100.
+      for (const s of dbSales) {
+        dbSalesTotalFils += summarizeSale(s).netTotalFils;
+        dbSalesCostFils += saleProfitLines(s).reduce((acc, l) => acc + l.costFils, 0);
+        const flow = saleCashFlow(s);
+        drawerCashInFils += flow.cashInFils;
+        drawerCashRefundsFils += flow.cashRefundFils;
+      }
+
+      realCashSalesList = dbSales.slice(0, 100).map(s => {
         const pm = s.payments[0]?.method || 'CASH';
         let methodLabel = 'نقد (كاش)';
         if (pm === 'CARD') methodLabel = 'بطاقة POS';
@@ -532,23 +562,24 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
         else if (pm === 'CREDIT') methodLabel = 'آجل (ذمم)';
 
         const dateStr = formatJordanDateTime(s.completedAt || s.createdAt);
+        const summary = summarizeSale(s);
         return {
           id: s.id,
           receiptNumber: s.invoice?.number || s.reference,
           date: dateStr,
           cashierName: s.sellerNameSnapshot || s.employee?.name || 'كاشير غزل (عين الباشا)',
-          totalFils: s.total,
-          itemsCount: s.items.reduce((sum, it) => sum + (it.quantity || 1), 0),
+          totalFils: summary.netTotalFils,
+          originalTotalFils: s.total,
+          itemsCount: remainingLines(s).reduce((sum, it) => sum + it.quantity, 0),
           paymentMethod: methodLabel,
           customerName: s.customerName || 'عميل نقدي',
-          status: s.status,
-          isRefunded: s.status === 'REFUNDED',
-          isModified: ((s as any).notes && (s as any).notes.includes('تعديل')) || false,
-          refundAmountFils: s.status === 'REFUNDED' ? s.total : 0,
-          notes: (s as any).notes || null
+          status: summary.isFullyReturned ? 'REFUNDED' : s.status,
+          isRefunded: summary.isFullyReturned,
+          isModified: summary.isPartiallyReturned,
+          refundAmountFils: summary.refundedFils,
+          notes: null
         };
       });
-      dbSalesTotalFils = dbSales.reduce((acc, s) => acc + s.total, 0);
     }
   } catch (err) {
     console.warn('Prisma sales lookup fallback for settlements:', err);
@@ -560,6 +591,15 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
   // Load real online orders
   let realOnlineOrders: OnlineOrderRecord[] = [];
   let onlineSalesTotalFils = 0;
+  let onlineCostFils = 0;
+
+  try {
+    const costLines = await prisma.orderItem.findMany({
+      where: { order: { status: { notIn: ['CANCELLED', 'RETURNED'] } } },
+      select: { quantity: true, costPrice: true }
+    });
+    onlineCostFils = costLines.reduce((acc, l) => acc + (l.costPrice || 0) * l.quantity, 0);
+  } catch {}
 
   try {
     const dbOrders = await prisma.order.findMany({
@@ -603,7 +643,7 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
 
   // 4. Financial Reports & Profit/Loss (P&L) Calculation
   const totalGrossSalesFils = cashSalesTotalFils + onlineSalesTotalFils;
-  const cogsFils = Math.round(totalGrossSalesFils * 0.65);
+  const cogsFils = dbSalesCostFils + onlineCostFils;
   const grossProfitFils = totalGrossSalesFils - cogsFils;
   
   const directOperatingExpensesFils = operatingExpenses.reduce((acc, e) => acc + e.amountFils, 0);
@@ -658,7 +698,8 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
         sale: {
           include: {
             employee: { select: { name: true } },
-            items: true
+            items: true,
+            returns: { include: { items: true } }
           }
         },
         order: true
@@ -668,18 +709,26 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
     });
 
     if (dbInvoices && dbInvoices.length > 0) {
-      centralInvoicesList = dbInvoices.map(inv => ({
+      centralInvoicesList = dbInvoices.map(inv => {
+        const summary = inv.sale ? summarizeSale({ ...inv.sale, invoice: inv }) : null;
+        return {
         id: inv.id,
+        orderId: inv.orderId,
+        originalTotalFils: inv.sale?.total ?? null,
+        refundedFils: summary?.refundedFils || 0,
+        isRefunded: summary?.isFullyReturned || false,
+        isModified: summary?.isPartiallyReturned || false,
         number: inv.number,
         source: inv.saleId ? 'POS' : 'STOREFRONT',
         customerName: inv.sale?.customerName || inv.order?.customerName || 'عميل نقدي',
         cashierName: inv.sale?.employee?.name || inv.cashierNameSnapshot || 'كاشير غزل (عين الباشا)',
-        grossTotalFils: inv.grossTotalFils || inv.sale?.total || inv.order?.totalAmount || 0,
+        grossTotalFils: summary ? summary.netTotalFils : inv.grossTotalFils || inv.order?.totalAmount || 0,
         paymentStatus: inv.paymentStatus || 'PAID',
         taxSubmissionStatus: inv.taxSubmissionStatus || 'ACCEPTED',
         printed: inv.printed,
         date: formatJordanDateTime(inv.createdAt)
-      }));
+      };
+      });
     }
   } catch (err) {
     console.warn('Prisma invoices lookup in settlements:', err);
@@ -695,6 +744,10 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
         customerName: s.customerName || 'زبونة نقدية',
         cashierName: s.cashierName,
         grossTotalFils: s.totalFils,
+        originalTotalFils: s.originalTotalFils,
+        refundedFils: s.refundAmountFils || 0,
+        isRefunded: s.isRefunded,
+        isModified: s.isModified,
         paymentStatus: 'PAID',
         taxSubmissionStatus: 'ACCEPTED',
         printed: 1,
@@ -705,7 +758,7 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
 
   // Ensure real online orders have invoices represented in central invoices registry
   for (const ord of realOnlineOrders) {
-    if (!centralInvoicesList.some(inv => inv.id === ord.id || inv.number === ord.orderNumber)) {
+    if (!centralInvoicesList.some(inv => inv.id === ord.id || inv.orderId === ord.id || inv.number === ord.orderNumber)) {
       centralInvoicesList.push({
         id: ord.id,
         number: ord.orderNumber,
@@ -755,13 +808,15 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
   const totalStockCostFils = inventoryList.reduce((acc, i) => acc + (i.physicalStock * i.unitCostFils), 0);
   const reorderNeededCount = inventoryList.filter(i => i.physicalStock <= i.reorderLevel).length;
 
-  return {
+  const dashboard = {
     channelFilter: currentChannel,
     kpis: {
       cashSalesTotalFils,
       onlineSalesTotalFils,
       deliveryReceivableFils,
       cashExpensesTotalFils,
+      drawerCashInFils,
+      drawerCashRefundsFils,
       totalStockCostFils,
       reorderNeededCount,
       openVariancesFils: 0
@@ -791,6 +846,29 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
       inventoryCostValuationFils: totalStockCostFils
     }
   };
+
+  if (!isCashier) return dashboard;
+
+  // للكاشير بيانات التوصيل فقط: لا تكاليف ولا أرباح ولا مصاريف ولا فواتير.
+  const zeroed = <T extends Record<string, number>>(values: T) =>
+    Object.fromEntries(Object.keys(values).map(key => [key, 0])) as T;
+
+  return {
+    ...dashboard,
+    kpis: zeroed(dashboard.kpis),
+    inventory: [],
+    cashSales: [],
+    onlineOrders: [],
+    cashExpenses: [],
+    invoices: [],
+    auditSessions: [],
+    goodsMovements: [],
+    cashDrawerSettlements: [],
+    bankSettlements: [],
+    purchaseInvoices: [],
+    operatingExpenses: [],
+    pnlReport: zeroed(dashboard.pnlReport)
+  };
 }
 
 // ====================================================================
@@ -798,6 +876,7 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
 // ====================================================================
 
 export async function startNewAuditSession(channel: StoreChannel = 'ALL', auditorName: string = 'أمين المستودع') {
+  await requirePermission('manage:products');
   try {
     const nextSeq = (memoryStoreState.auditSessions.length + 1).toString().padStart(3, '0');
     const sessionNumber = `AUD-2026-${nextSeq}`;
@@ -878,6 +957,7 @@ export async function recordAuditItemCount(data: {
   reason?: string;
   recounted?: boolean;
 }) {
+  await requirePermission('manage:products');
   try {
     const session = memoryStoreState.auditSessions.find(s => s.id === data.sessionId);
     if (!session) return { success: false, error: 'جلسة الجرد غير موجودة' };
@@ -923,6 +1003,7 @@ export async function recordAuditItemCount(data: {
 }
 
 export async function requestAuditApproval(sessionId: string) {
+  await requirePermission('manage:products');
   try {
     const session = memoryStoreState.auditSessions.find(s => s.id === sessionId);
     if (!session) return { success: false, error: 'جلسة الجرد غير موجودة' };
@@ -935,6 +1016,7 @@ export async function requestAuditApproval(sessionId: string) {
 }
 
 export async function approveAndCommitAuditSession(sessionId: string, approverName: string = 'المدير العام') {
+  await requireAdmin();
   try {
     const session = memoryStoreState.auditSessions.find(s => s.id === sessionId);
     if (!session) return { success: false, error: 'جلسة الجرد غير موجودة' };
@@ -1014,6 +1096,7 @@ export async function recordDeliveryRemittancePayment(data: {
   receiptRef: string;
   notes?: string;
 }) {
+  await requirePermission('manage:finance');
   try {
     if (!data.amountFils || data.amountFils <= 0 || isNaN(data.amountFils)) {
       return { success: false, error: 'المبلغ المورد يجب أن يكون رقماً موجباً أكبر من صفر' };
@@ -1045,6 +1128,7 @@ export async function recordDeliveryRemittancePayment(data: {
 }
 
 export async function settleSingleDeliveryOrderAction(orderId: string, notes?: string) {
+  await requirePermission('manage:finance');
   try {
     if (!memoryStoreState.deliveryOrders) {
       memoryStoreState.deliveryOrders = [];
@@ -1098,6 +1182,7 @@ export async function reconcileCashDrawerSession(data: {
   cashExpensesFils?: number;
   expectedFils?: number;
 }) {
+  await requirePermission('manage:finance');
   try {
     const openingCash = data.openingCashFils !== undefined ? Math.round(data.openingCashFils) : 50000;
 
@@ -1197,6 +1282,7 @@ export async function recordNewPurchaseInvoice(data: {
   items: Array<{ sku: string; name: string; quantity: number; unitCostFils: number }>;
   notes?: string;
 }) {
+  await requirePermission('manage:finance');
   try {
     if (!data.invoiceNumber || !data.invoiceNumber.trim()) {
       return { success: false, error: 'يرجى إدخال رقم فاتورة الشراء' };
@@ -1292,6 +1378,7 @@ export async function recordNewOperatingExpense(data: {
   notes?: string;
   recordedBy?: string;
 }) {
+  await requirePermission('manage:finance');
   try {
     if (!data.amountFils || data.amountFils <= 0 || isNaN(data.amountFils)) {
       return { success: false, error: 'مبلغ المصروف التشغيلي يجب أن يكون أكبر من صفر' };
@@ -1327,6 +1414,7 @@ export async function recordNewOperatingExpense(data: {
 }
 
 export async function deleteOperatingExpenseAction(expenseId: string) {
+  await requirePermission('manage:finance');
   try {
     const expenses = await getOperatingExpensesFromDb();
     const filtered = expenses.filter(e => e.id !== expenseId);
@@ -1342,6 +1430,7 @@ export async function deleteOperatingExpenseAction(expenseId: string) {
  * Toggle Product Visibility (إخفاء / إظهار المنتج مباشرة إذا انتهى)
  */
 export async function toggleProductVisibilityAction(productId: string, isVisible: boolean) {
+  await requirePermission('manage:products');
   try {
     const hiddenSet: Set<string> = (globalThis as any).__ghazal_hidden_products || new Set<string>();
     if (!isVisible) {
@@ -1376,6 +1465,7 @@ export async function recordCashierDrawerExpense(data: {
   cashierName?: string;
   beneficiary?: string;
 }) {
+  await requirePermission('pos:access');
   try {
     if (!data.amountFils || data.amountFils <= 0 || isNaN(data.amountFils)) {
       return { success: false, error: 'مبلغ المصروف النقدي يجب أن يكون أكبر من صفر' };
@@ -1416,6 +1506,7 @@ export async function recordPOSSaleGoodsMovements(
   items: Array<{ name: string; sku?: string; quantity: number }>,
   cashierName: string
 ) {
+  await requirePermission('pos:access');
   try {
     for (const item of items) {
       const sku = item.sku || 'GENERAL';
@@ -1465,6 +1556,7 @@ export async function createCourierBatchAction(data: {
   orderIds: string[];
   notes?: string;
 }) {
+  await requirePermission('pos:access');
   try {
     const { batchNumber, courierName, orderIds, notes } = data;
     if (!batchNumber || !batchNumber.trim()) {
@@ -1588,6 +1680,7 @@ export async function updateCourierBatchStatusAction(data: {
   newStatus: 'PREPARED' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'SETTLED' | 'CANCELLED';
   storeBearsDeliveryCost?: boolean;
 }) {
+  await requirePermission('pos:access');
   try {
     const { batchId, newStatus, storeBearsDeliveryCost = false } = data;
     const batches = await getCourierBatchesFromDb();
@@ -1769,6 +1862,7 @@ export async function cancelOrderInCourierBatchAction(data: {
   storeBearsDeliveryCost: boolean;
   reason?: string;
 }) {
+  await requirePermission('pos:access');
   try {
     const { batchId, orderId, storeBearsDeliveryCost, reason } = data;
     const batches = await getCourierBatchesFromDb();
@@ -1893,6 +1987,7 @@ export async function cancelMultipleOrdersInCourierBatchAction(data: {
     reason?: string;
   }>;
 }) {
+  await requirePermission('pos:access');
   try {
     const { batchId, cancelledOrders } = data;
     const batches = await getCourierBatchesFromDb();
@@ -2019,6 +2114,7 @@ export async function cancelMultipleOrdersInCourierBatchAction(data: {
 // ====================================================================
 
 export async function getCourierCompaniesAction(): Promise<CourierCompany[]> {
+  await requirePermission('pos:access');
   const companies = await getCourierCompaniesFromDb();
   if (companies.length === 0) {
     const defaultShibli: CourierCompany[] = [
@@ -2042,7 +2138,8 @@ export async function getCourierCompaniesAction(): Promise<CourierCompany[]> {
 
 export async function setDefaultCourierCompanyAction(companyId: string) {
   try {
-    const list = await getCourierCompaniesAction();
+    await requirePermission('manage:settings');
+    const list = await getCourierCompaniesFromDb();
     let found = false;
     for (const c of list) {
       if (c.id === companyId) {
@@ -2060,6 +2157,7 @@ export async function setDefaultCourierCompanyAction(companyId: string) {
     revalidatePath('/[locale]/checkout', 'page');
     return { success: true, defaultCompanyId: companyId };
   } catch (err: any) {
+    unstable_rethrow(err);
     return { success: false, error: err.message || 'فشل اعتماد الشركة للمتجر' };
   }
 }
@@ -2075,10 +2173,11 @@ export async function saveCourierCompanyAction(data: {
   notes?: string;
 }) {
   try {
+    await requirePermission('manage:settings');
     if (!data.name || !data.name.trim()) {
       return { success: false, error: 'اسم شركة التوصيل أو المندوب مطلوب' };
     }
-    const list = await getCourierCompaniesAction();
+    const list = await getCourierCompaniesFromDb();
     if (data.id) {
       const idx = list.findIndex(c => c.id === data.id);
       if (idx !== -1) {
@@ -2112,13 +2211,15 @@ export async function saveCourierCompanyAction(data: {
     revalidatePath('/admin/settlements');
     return { success: true, companies: list };
   } catch (error: any) {
+    unstable_rethrow(error);
     return { success: false, error: error.message || 'فشل حفظ شركة التوصيل' };
   }
 }
 
 export async function toggleCourierCompanyStatusAction(id: string) {
   try {
-    const list = await getCourierCompaniesAction();
+    await requirePermission('manage:settings');
+    const list = await getCourierCompaniesFromDb();
     const comp = list.find(c => c.id === id);
     if (!comp) return { success: false, error: 'شركة التوصيل غير موجودة' };
     comp.active = !comp.active;
@@ -2127,19 +2228,22 @@ export async function toggleCourierCompanyStatusAction(id: string) {
     revalidatePath('/admin/settlements');
     return { success: true, active: comp.active };
   } catch (error: any) {
+    unstable_rethrow(error);
     return { success: false, error: error.message };
   }
 }
 
 export async function deleteCourierCompanyAction(id: string) {
   try {
-    const list = await getCourierCompaniesAction();
+    await requirePermission('manage:settings');
+    const list = await getCourierCompaniesFromDb();
     const filtered = list.filter(c => c.id !== id);
     await saveCourierCompaniesToDb(filtered);
     revalidatePath('/admin/deliveries');
     revalidatePath('/admin/settlements');
     return { success: true };
   } catch (error: any) {
+    unstable_rethrow(error);
     return { success: false, error: error.message };
   }
 }
@@ -2157,6 +2261,7 @@ export async function updateBatchOrderDeliveryStatusAction(data: {
   returnFeeFils?: number;
   notes?: string;
 }) {
+  await requirePermission('manage:finance');
   try {
     const { batchId, orderId, newStatus, collectedCodFils, deliveryFeeFils, returnFeeFils, notes } = data;
     const batches = await getCourierBatchesFromDb();
@@ -2281,6 +2386,7 @@ export async function recordCourierBatchRemittancePaymentAction(data: {
   paidBy?: string;
   notes?: string;
 }) {
+  await requirePermission('manage:finance');
   try {
     const { batchId, amountFils, receiptRef, paidBy, notes } = data;
 

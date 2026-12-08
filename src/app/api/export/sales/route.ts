@@ -1,3 +1,4 @@
+import { summarizeSale } from '@/lib/sale-accounting';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getCurrentSession } from '@/lib/auth';
@@ -67,7 +68,9 @@ export async function GET(request: NextRequest) {
       take: 5000,
       include: {
         employee: true,
-        payments: true
+        payments: true,
+        items: true,
+        returns: { include: { items: true } }
       }
     });
 
@@ -76,7 +79,7 @@ export async function GET(request: NextRequest) {
 
     for (const sale of sales) {
       const payMethod = sale.payments[0]?.method || '-';
-      const total = (sale.total / 1000).toFixed(3);
+      const total = (summarizeSale(sale).netTotalFils / 1000).toFixed(3);
       const source = sale.source === 'STOREFRONT' ? 'طلب متجر' : 'POS';
       const date = new Date(sale.createdAt).toLocaleString('ar-JO').replace(/,/g, '');
       const empName = sale.employee?.name || '-';

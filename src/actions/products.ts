@@ -1,6 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/db';
+import { applyCostToPastSales } from '@/lib/retro-cost';
 import { requirePermission } from '@/lib/dal';
 import { uploadMedia } from '@/actions/upload';
 import { revalidatePath } from 'next/cache';
@@ -278,7 +279,8 @@ export async function createProduct(formData: FormData) {
 }
 
 export async function updateProduct(productId: string, formData: FormData) {
-  await requirePermission('manage:products');
+  const session = await requirePermission('manage:products');
+  const isAdmin = ['ADMIN', 'SUPER ADMIN'].includes((session?.employee?.role?.name || '').toUpperCase());
 
   try {
     const nameAr = formData.get('nameAr') as string;
@@ -376,7 +378,7 @@ export async function updateProduct(productId: string, formData: FormData) {
       if (variants.length > 0) {
         const existingVariants = await prisma.productVariant.findMany({
           where: { productId },
-          include: { saleItems: { select: { id: true }, take: 1 } },
+          include: { saleItems: { select: { id: true }, take: 1 }, product: { select: { sku: true, nameAr: true } } },
           orderBy: { createdAt: 'asc' }
         });
 
@@ -418,6 +420,13 @@ export async function updateProduct(productId: string, formData: FormData) {
               data: variantData
             });
             updatedVariantIds.add(existing.id);
+
+            // A real cost typed by an admin also corrects past sales. The 55% value
+            // is the form's placeholder for an empty field, never a real cost.
+            const enteredCost = Number(v.costPrice) || 0;
+            if (isAdmin && enteredCost > 0 && enteredCost !== existing.costPrice && enteredCost !== Math.round(Number(v.price) * 0.55)) {
+              await prisma.$transaction((tx) => applyCostToPastSales(tx, existing, enteredCost, session.employeeId));
+            }
           } else {
             const created = await prisma.productVariant.create({
               data: {

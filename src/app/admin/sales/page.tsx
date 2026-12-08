@@ -2,6 +2,7 @@ import React from 'react';
 import { requireAuth } from '@/lib/dal';
 import { filsToDisplay } from '@/lib/money';
 import { prisma } from '@/lib/db';
+import { summarizeSale } from '@/lib/sale-accounting';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import { SalesFilters } from '@/components/SalesFilters';
 import Link from 'next/link';
@@ -48,9 +49,12 @@ export default async function AdminSalesPage({
       include: {
         employee: true,
         items: true,
-        payments: true
+        payments: true,
+        returns: { include: { items: true } }
       }
     });
+    // Show and total what was actually kept, net of returns.
+    sales = sales.map((s) => ({ ...s, total: summarizeSale(s).netTotalFils }));
     employees = await prisma.employee.findMany();
   } catch (err) {
     console.warn('Prisma sales query skipped, using fallback');

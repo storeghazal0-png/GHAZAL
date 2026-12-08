@@ -16,6 +16,8 @@ import { formatJordanDate, formatJordanDateTime } from '@/lib/date';
 import { applyPromotionToPrice, applyPromotionsToPOSProducts, findActivePromotionForProduct } from '@/lib/promotions';
 import { loadActivePromotions } from '@/lib/promotions-server';
 import { getLastAccountingResetAt } from '@/lib/accounting-reset';
+import { outstandingDebt, paidUnitPrice, planReturn, remainingLines, splitRefund, summarizeSale } from '@/lib/sale-accounting';
+import { getDeletedSaleKeys, purgeSaleFromMemory } from '@/lib/sale-deletion';
 
 // Global mutex map to serialize concurrent checkout execution per product variant
 const checkoutMutexes = new Map<string, Promise<void>>();
@@ -222,6 +224,18 @@ export async function processPOSCheckout(data: any): Promise<{
         }
       } catch (e) {
         // Prisma lookup skipped; transaction will enforce idempotencyKey uniqueness
+      }
+
+      // A late offline retry must not bring back an invoice the admin deleted.
+      let wasDeleted = false;
+      try {
+        wasDeleted = !!(await prisma.auditLog.findFirst({
+          where: { action: 'SALE_DELETED', details: { contains: JSON.stringify(idempotencyKey) } },
+          select: { id: true }
+        }));
+      } catch {}
+      if (wasDeleted) {
+        return { success: false, conflict: true, error: 'هذه الفاتورة ملغي تسجيلها لأن الإدارة حذفتها' } as any;
       }
     }
 
@@ -838,7 +852,8 @@ export async function closeShift(actualCashFils: number, notes?: string) {
     const returns = await prisma.return.findMany({
       where: {
         employeeId: session.employeeId,
-        createdAt: { gte: activeShift.openedAt }
+        createdAt: { gte: activeShift.openedAt },
+        refundMethod: 'CASH'
       }
     });
     const totalRefundFils = returns.reduce((acc, ret) => acc + ret.totalAmount, 0);
@@ -995,232 +1010,122 @@ export async function processPOSReturn(data: {
       });
     } catch (e) {
       console.warn('Prisma findUnique error in processPOSReturn:', e);
+      return { success: false, error: 'تعذر الوصول لقاعدة البيانات، لم يتم تسجيل الإرجاع. حاول مرة أخرى' };
     }
 
     if (sale) {
-      // Verify quantities against previous returns
-      const previouslyReturnedMap = new Map<string, number>();
-      for (const ret of sale.returns) {
-        for (const retItem of ret.items) {
-          const current = previouslyReturnedMap.get(retItem.variantId) || 0;
-          previouslyReturnedMap.set(retItem.variantId, current + retItem.quantity);
-        }
+      let validEmployeeId: string | null = null;
+      if (session.employeeId) {
+        const empExists = await prisma.employee.findUnique({
+          where: { id: session.employeeId },
+          select: { id: true }
+        }).catch(() => null);
+        if (empExists) validEmployeeId = empExists.id;
       }
-
-      // Check if already fully returned
-      const allOriginalQty = sale.items.reduce((acc: number, item: any) => acc + (item.quantity || 1), 0);
-      const allReturnedQty = Array.from(previouslyReturnedMap.values()).reduce((acc: number, qty: number) => acc + qty, 0);
-
-      if (allReturnedQty >= allOriginalQty || sale.status === 'REFUNDED') {
-        return {
-          success: false,
-          error: 'تم إرجاع الفاتورة (هذه الفاتورة مستردة بالكامل مسبقاً)'
-        };
+      if (!validEmployeeId) {
+        return { success: false, error: 'تعذر تحديد الموظف المنفذ للإرجاع، أعد تسجيل الدخول' };
       }
+      const employeeId: string = validEmployeeId;
+      const defaultReason = returnMode === 'FULL_RETURN' ? 'إرجاع الفاتورة بالكامل' : 'تعديل الفاتورة وحذف منتجات';
 
-      let calculatedTotalReturn = 0;
-      const returnItemsData: { variantId: string; quantity: number; amount: number }[] = [];
-
-      for (const retReq of items) {
-        const originalItem = sale.items.find((i: any) => i.variantId === retReq.variantId);
-        if (!originalItem) {
-          return { success: false, error: 'أحد الأصناف غير موجود في الفاتورة الأصلية' };
-        }
-        const alreadyReturned = previouslyReturnedMap.get(retReq.variantId) || 0;
-        const remainingAllowed = originalItem.quantity - alreadyReturned;
-
-        if (remainingAllowed <= 0) {
-          return {
-            success: false,
-            error: `تم إرجاع الفاتورة (الصنف ${originalItem.name} مسترد بالكامل مسبقاً)`
-          };
-        }
-
-        if (retReq.quantity <= 0 || retReq.quantity > remainingAllowed) {
-          return { success: false, error: `الكمية المرتجعة للصنف (${originalItem.name}) تتجاوز الكمية المتبقية المتاحة للإرجاع (${remainingAllowed})` };
-        }
-
-        const itemTotal = originalItem.unitPrice * retReq.quantity;
-        calculatedTotalReturn += itemTotal;
-        returnItemsData.push({
-          variantId: retReq.variantId,
-          quantity: retReq.quantity,
-          amount: itemTotal
+      // The sale row is locked so two devices cannot refund the same items twice.
+      // A failure here is reported to the cashier: nothing is faked as returned.
+      const outcome = await prisma.$transaction(async (tx: any) => {
+        await tx.$queryRaw`SELECT "id" FROM "Sale" WHERE "id" = ${sale.id} FOR UPDATE`;
+        const fresh = await tx.sale.findUnique({
+          where: { id: sale.id },
+          include: { items: true, payments: true, invoice: true, returns: { include: { items: true } } }
         });
+        if (!fresh) return { error: 'عملية البيع غير موجودة' };
+
+        const plan = planReturn(fresh, items);
+        if (plan.error !== undefined) return { error: plan.error };
+
+        const parts = splitRefund(fresh, plan.totalFils, refundMethod);
+        const records: any[] = [];
+        for (const [index, part] of parts.entries()) {
+          records.push(await tx.return.create({
+            data: {
+              saleId: fresh.id,
+              employeeId,
+              reason: reason || defaultReason,
+              totalAmount: part.amount,
+              refundMethod: part.method,
+              // Returned quantities are recorded once, on the first part.
+              items: index === 0
+                ? { create: plan.items.map(({ variantId, quantity, amount }) => ({ variantId, quantity, amount })) }
+                : undefined
+            }
+          }));
+        }
+
+        if (plan.completesReturn) {
+          await tx.sale.update({ where: { id: fresh.id }, data: { status: 'REFUNDED' } });
+        }
+
+        let invoiceNumber: string = fresh.invoice?.number || fresh.reference;
+        if (fresh.invoice) {
+          if (!plan.completesReturn && returnMode === 'MODIFY_INVOICE' && !invoiceNumber.includes('-MOD')) {
+            const candidate = `${invoiceNumber}-MOD`;
+            const taken = await tx.invoice.findUnique({ where: { number: candidate }, select: { id: true } });
+            invoiceNumber = taken ? `${candidate}-${Date.now().toString().slice(-4)}` : candidate;
+          }
+          // An on-account sale with money still owed must stay collectable.
+          const debtLeft = fresh.payments.some((p: any) => p.method === 'CREDIT')
+            ? outstandingDebt({ ...fresh, returns: [...fresh.returns, ...records] })
+            : 0;
+          const paymentStatus = plan.completesReturn
+            ? 'REFUNDED'
+            : debtLeft > 0
+              ? fresh.invoice.paymentStatus
+              : 'PARTIALLY_REFUNDED';
+          await tx.invoice.update({ where: { id: fresh.invoice.id }, data: { number: invoiceNumber, paymentStatus } });
+        }
+
+        const moneyBack = parts.filter((p) => p.method !== 'CREDIT').reduce((acc, p) => acc + p.amount, 0);
+        const debtCancelled = plan.totalFils - moneyBack;
+        const newTotalFils = plan.completesReturn
+          ? 0
+          : Math.max(0, summarizeSale(fresh).netTotalFils - plan.totalFils);
+        const modificationNote = `${plan.completesReturn ? 'تم إرجاع الفاتورة بالكامل' : 'تم إرجاع أصناف من الفاتورة'} بتاريخ ${jordanNowStr} | المبلغ المسترد: ${(moneyBack / 1000).toFixed(3)} د.أ${debtCancelled > 0 ? ` | خُصم من الذمة: ${(debtCancelled / 1000).toFixed(3)} د.أ` : ''}`;
+
+        await tx.auditLog.create({
+          data: {
+            employeeId,
+            action: plan.completesReturn ? 'SALE_RETURNED' : 'SALE_MODIFIED',
+            entityType: 'Return',
+            entityId: records[0].id,
+            details: JSON.stringify({ saleReference, returnMode, totalAmount: plan.totalFils, parts, modificationNote })
+          }
+        });
+
+        return { error: undefined, records, plan, invoiceNumber, newTotalFils, modificationNote };
+      }, { maxWait: 10000, timeout: 25000 });
+
+      if (outcome.error !== undefined) {
+        return { success: false, error: outcome.error };
       }
+
+      // The database is now the only truth for this sale.
+      purgeSaleFromMemory([sale.id, sale.reference, sale.invoice?.number]);
 
       try {
-        let validEmployeeId: string | null = null;
-        if (session.employeeId) {
-          const empExists = await prisma.employee.findUnique({
-            where: { id: session.employeeId },
-            select: { id: true }
-          }).catch(() => null);
-          if (empExists) validEmployeeId = empExists.id;
-        }
-
-        const modificationNote = returnMode === 'FULL_RETURN'
-          ? `تم إرجاع الفاتورة بالكامل وصرف المبلغ المسترد (${(calculatedTotalReturn / 1000).toFixed(3)} د.أ) بتاريخ ${jordanNowStr}`
-          : `تم تعديل الفاتورة وحذف منتجات مرتجعة بتاريخ ${jordanNowStr} بواسطة الكاشير | قيمة المرتجع المسترد: ${(calculatedTotalReturn / 1000).toFixed(3)} د.أ | سبب التعديل: ${reason || 'تعديل الفاتورة'}`;
-
-        const result = await prisma.$transaction(async (tx: any) => {
-          const newReturn = await tx.return.create({
-            data: {
-              saleId: sale.id,
-              employeeId: validEmployeeId,
-              reason: reason || (returnMode === 'FULL_RETURN' ? 'إرجاع الفاتورة بالكامل' : 'تعديل الفاتورة وحذف منتجات'),
-              totalAmount: calculatedTotalReturn,
-              refundMethod,
-              items: {
-                create: returnItemsData
-              }
-            },
-            include: { items: true }
-          });
-
-          if (returnMode === 'FULL_RETURN') {
-            try {
-              await tx.sale.update({
-                where: { id: sale.id },
-                data: {
-                  status: 'REFUNDED',
-                  notes: sale.notes ? `${sale.notes} | ${modificationNote}` : modificationNote
-                }
-              });
-              if (sale.invoice) {
-                await tx.invoice.update({
-                  where: { id: sale.invoice.id },
-                  data: {
-                    paymentStatus: 'REFUNDED'
-                  }
-                });
-              }
-            } catch {}
-          } else {
-            // MODIFY_INVOICE: Deduct or remove returned items
-            try {
-              for (const retReq of items) {
-                const saleItem = sale.items.find((i: any) => i.variantId === retReq.variantId);
-                if (saleItem) {
-                  const newQty = Math.max(0, saleItem.quantity - retReq.quantity);
-                  if (newQty === 0) {
-                    await tx.saleItem.delete({ where: { id: saleItem.id } });
-                  } else {
-                    await tx.saleItem.update({
-                      where: { id: saleItem.id },
-                      data: { quantity: newQty, total: newQty * saleItem.unitPrice }
-                    });
-                  }
-                }
-              }
-
-              const remainingItems = await tx.saleItem.findMany({ where: { saleId: sale.id } });
-              const dbNewTotal = remainingItems.reduce((acc: number, it: any) => acc + it.total, 0);
-
-              await tx.sale.update({
-                where: { id: sale.id },
-                data: {
-                  total: dbNewTotal,
-                  subtotal: dbNewTotal,
-                  notes: sale.notes ? `${sale.notes} | ${modificationNote}` : modificationNote,
-                  status: remainingItems.length === 0 ? 'REFUNDED' : 'COMPLETED'
-                }
-              });
-
-              if (sale.invoice) {
-                const baseNum = String(sale.invoice.number || sale.reference);
-                const candidateMod = baseNum.includes('-MOD') ? baseNum : `${baseNum}-MOD`;
-                const existingMod = candidateMod !== baseNum
-                  ? await tx.invoice.findUnique({ where: { number: candidateMod }, select: { id: true } })
-                  : null;
-                const newInvNum = existingMod ? `${candidateMod}-${Date.now().toString().slice(-4)}` : candidateMod;
-                await tx.invoice.update({
-                  where: { id: sale.invoice.id },
-                  data: {
-                    number: newInvNum,
-                    grossTotalFils: dbNewTotal,
-                    netSubtotalFils: dbNewTotal,
-                    paymentStatus: remainingItems.length === 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED'
-                  }
-                });
-              }
-            } catch (err) {
-              console.warn('Prisma error during invoice item deletion:', err);
-            }
-          }
-
-          try {
-            await tx.auditLog.create({
-              data: {
-                employeeId: validEmployeeId,
-                action: returnMode === 'FULL_RETURN' ? 'SALE_RETURNED' : 'SALE_MODIFIED',
-                entityType: 'Return',
-                entityId: newReturn.id,
-                details: JSON.stringify({
-                  saleReference,
-                  returnMode,
-                  totalAmount: calculatedTotalReturn,
-                  refundMethod,
-                  modificationNote
-                })
-              }
-            });
-          } catch {}
-
-          return newReturn;
-        });
-
-        // Add to resilient returns log for immediate tracking across admin & POS
-        resilientReturnsLog.unshift({
-          id: result.id,
-          returnId: result.id,
-          saleId: sale.id,
-          saleReference: sale.reference,
-          invoiceNumber: sale.invoice?.number || sale.reference,
-          customerName: sale.customerName || 'عميل نقدي',
-          customerPhone: null,
-          refundMethod,
-          reason: reason || (returnMode === 'FULL_RETURN' ? 'إرجاع الفاتورة بالكامل' : 'تعديل الفاتورة وحذف منتجات'),
-          returnMode,
-          totalRefundFils: calculatedTotalReturn,
-          newTotalFils: returnMode === 'MODIFY_INVOICE' ? Math.max(0, sale.total - calculatedTotalReturn) : 0,
-          newInvoiceNumber: returnMode === 'MODIFY_INVOICE' ? `${sale.invoice?.number || sale.reference}-MOD` : sale.invoice?.number,
-          createdAt: new Date().toISOString(),
-          cashierName: session.employee?.name || 'كاشير غزل (عين الباشا)',
-          items: returnItemsData.map((rit: any) => {
-            const orig = (sale.items || []).find((i: any) => i.variantId === rit.variantId);
-            return {
-              variantId: rit.variantId,
-              name: orig?.name || rit.variantId,
-              quantity: rit.quantity,
-              amount: rit.amount,
-              unitPrice: orig?.unitPrice || 0
-            };
-          })
-        });
-
-        try {
-      revalidatePath('/pos/cashier');
-    } catch {}
+        revalidatePath('/pos/cashier');
         revalidatePath('/pos/returns');
         revalidatePath('/admin/settlements');
         revalidatePath('/admin/reports');
+      } catch {}
 
-        return {
-          success: true,
-          returnRecord: result,
-          returnMode,
-          isModified: returnMode === 'MODIFY_INVOICE',
-          newTotalFils: returnMode === 'MODIFY_INVOICE' ? Math.max(0, sale.total - calculatedTotalReturn) : 0,
-          newInvoiceNumber: returnMode === 'MODIFY_INVOICE'
-            ? (String(sale.invoice?.number || sale.reference).includes('-MOD') ? String(sale.invoice?.number || sale.reference) : `${sale.invoice?.number || sale.reference}-MOD`)
-            : (sale.invoice?.number || sale.reference),
-          modificationNote,
-          refundAmountFils: calculatedTotalReturn
-        };
-      } catch (dbErr) {
-        console.warn('Prisma return creation error, fallback to resilient log:', dbErr);
-      }
+      return {
+        success: true,
+        returnRecord: { ...outcome.records![0], totalAmount: outcome.plan!.totalFils, items: outcome.plan!.items },
+        returnMode,
+        isModified: returnMode === 'MODIFY_INVOICE',
+        newTotalFils: outcome.newTotalFils,
+        newInvoiceNumber: outcome.invoiceNumber,
+        modificationNote: outcome.modificationNote,
+        refundAmountFils: outcome.plan!.totalFils
+      };
     }
 
     // In-memory fallback
@@ -1589,33 +1494,20 @@ export async function getSaleForReturn(reference: string) {
     }
 
     // Calculate remaining returnable items
-    const returnedQtyMap = new Map<string, number>();
-    for (const r of sale.returns) {
-      for (const item of r.items) {
-        const cur = returnedQtyMap.get(item.variantId) || 0;
-        returnedQtyMap.set(item.variantId, cur + item.quantity);
-      }
-    }
+    const itemsSummary = remainingLines(sale).map((item: any) => ({
+      variantId: item.variantId,
+      sku: item.sku,
+      name: item.name,
+      size: item.size,
+      shade: item.variant?.shade || null,
+      unitPrice: paidUnitPrice(sale, item.unitPrice),
+      originalQty: item.originalQuantity,
+      alreadyReturned: item.originalQuantity - item.quantity,
+      remainingQty: item.quantity
+    }));
 
-    const itemsSummary = sale.items.map((item: any) => {
-      const alreadyReturned = returnedQtyMap.get(item.variantId) || 0;
-      const remainingQty = Math.max(0, item.quantity - alreadyReturned);
-      return {
-        variantId: item.variantId,
-        sku: item.sku,
-        name: item.name,
-        size: item.size,
-        shade: item.variant?.shade || null,
-        unitPrice: item.unitPrice,
-        originalQty: item.quantity,
-        alreadyReturned,
-        remainingQty
-      };
-    });
-
-    const allOrig = sale.items.reduce((acc: number, it: any) => acc + (it.quantity || 1), 0);
-    const allRet = Array.from(returnedQtyMap.values()).reduce((acc: number, qty: number) => acc + qty, 0);
-    const isFullyReturned = (allOrig > 0 && allRet >= allOrig) || sale.status === 'REFUNDED';
+    const summary = summarizeSale(sale);
+    const isFullyReturned = summary.isFullyReturned;
     const refundNote = isFullyReturned ? 'تم إرجاع الفاتورة (فاتورة مستردة بالكامل)' : null;
 
     return {
@@ -1624,7 +1516,7 @@ export async function getSaleForReturn(reference: string) {
         id: sale.id,
         reference: sale.reference,
         invoiceNumber: sale.invoice?.number || null,
-        total: sale.total,
+        total: isFullyReturned ? sale.total : summary.netTotalFils,
         customerName: sale.customerName,
         createdAt: sale.createdAt.toISOString(),
         status: isFullyReturned ? 'REFUNDED' : sale.status,
@@ -1726,6 +1618,7 @@ export async function getAllCreditSales(): Promise<any[]> {
         items: true,
         invoice: true,
         payments: true,
+        returns: { include: { items: true } },
         employee: { select: { name: true } }
       },
       orderBy: { createdAt: 'desc' }
@@ -1741,7 +1634,7 @@ export async function getAllCreditSales(): Promise<any[]> {
       } catch {}
 
       const paidAmount = (sale.invoice?.cashAppliedFils || 0) + (sale.invoice?.cardAppliedFils || 0);
-      const remainingAmount = Math.max(0, sale.total - paidAmount);
+      const remainingAmount = outstandingDebt(sale);
 
       return {
         id: sale.id,
@@ -1750,7 +1643,7 @@ export async function getAllCreditSales(): Promise<any[]> {
         customerPhone: extraData.phone || (sale.customerName?.match(/آجل: ([0-9]+)/)?.[1]) || '',
         dueDate: extraData.dueDate || '',
         notes: extraData.notes || '',
-        total: sale.total,
+        total: summarizeSale(sale).netTotalFils,
         paidAmount,
         remainingAmount,
         paymentStatus: sale.invoice?.paymentStatus || (remainingAmount === 0 ? 'PAID' : 'UNPAID'),
@@ -2021,7 +1914,7 @@ export async function settleCustomerCreditDebt(data: {
         payments: { some: { method: 'CREDIT' } },
         invoice: { paymentStatus: { in: ['UNPAID', 'PARTIALLY_PAID'] } }
       },
-      include: { invoice: true, payments: true }
+      include: { invoice: true, payments: true, returns: true }
     });
 
     // If not found by saleId, search by customer name / phone
@@ -2031,7 +1924,7 @@ export async function settleCustomerCreditDebt(data: {
           payments: { some: { method: 'CREDIT' } },
           invoice: { paymentStatus: { in: ['UNPAID', 'PARTIALLY_PAID'] } }
         },
-        include: { invoice: true, payments: true },
+        include: { invoice: true, payments: true, returns: true },
         orderBy: { createdAt: 'asc' }
       });
 
@@ -2061,8 +1954,7 @@ export async function settleCustomerCreditDebt(data: {
 
     // Calculate total remaining debt
     const totalRemaining = targetSales.reduce((sum: number, s: any) => {
-      const paid = (s.invoice?.cashAppliedFils || 0) + (s.invoice?.cardAppliedFils || 0);
-      return sum + Math.max(0, s.total - paid);
+      return sum + outstandingDebt(s);
     }, 0);
 
     if (amountFils > totalRemaining && inMemMatching.length === 0) {
@@ -2084,13 +1976,11 @@ export async function settleCustomerCreditDebt(data: {
       for (const sale of targetSales) {
         if (remainingPaymentToApply <= 0) break;
 
-        const currentPaid = (sale.invoice?.cashAppliedFils || 0) + (sale.invoice?.cardAppliedFils || 0);
-        const invoiceRemaining = Math.max(0, sale.total - currentPaid);
+        const invoiceRemaining = outstandingDebt(sale);
         if (invoiceRemaining <= 0) continue;
 
         const applyToThis = Math.min(remainingPaymentToApply, invoiceRemaining);
-        const newPaid = currentPaid + applyToThis;
-        const isFullyPaid = newPaid >= sale.total;
+        const isFullyPaid = applyToThis >= invoiceRemaining;
 
         // Update invoice
         if (sale.invoice) {
@@ -2213,15 +2103,14 @@ export async function settleCreditSale(
   try {
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      include: { invoice: true }
+      include: { invoice: true, returns: true }
     });
 
     if (!sale) {
       return { success: false, error: 'عملية البيع غير موجودة' };
     }
 
-    const currentPaid = (sale.invoice?.cashAppliedFils || 0) + (sale.invoice?.cardAppliedFils || 0);
-    const remaining = Math.max(0, sale.total - currentPaid);
+    const remaining = outstandingDebt(sale);
 
     if (remaining <= 0) {
       return { success: false, error: 'تم سداد هذه الفاتورة بالكامل مسبقاً' };
@@ -2258,6 +2147,7 @@ export async function getSaleDetailsForReceipt(query: string) {
         items: true,
         invoice: true,
         payments: true,
+        returns: { include: { items: true } },
         employee: { select: { name: true } }
       }
     });
@@ -2279,6 +2169,15 @@ export async function getSaleDetailsForReceipt(query: string) {
     } catch {}
 
     const isCredit = primaryPayment?.method === 'CREDIT';
+    // A partly returned invoice reprints with what the customer kept; a fully
+    // returned one keeps its original lines and is labelled as returned.
+    const summary = summarizeSale(sale);
+    const partial = summary.isPartiallyReturned;
+    const receiptLines = partial ? remainingLines(sale).filter((l) => l.quantity > 0) : sale.items;
+    const linesTotal = receiptLines.reduce((acc: number, l: any) => acc + l.total, 0);
+    const returnNote = summary.isFullyReturned
+      ? `↩ فاتورة مرتجعة بالكامل (المسترد ${(summary.refundedFils / 1000).toFixed(3)} د.أ)`
+      : partial ? `↩ بعد إرجاع أصناف بقيمة ${(summary.refundedFils / 1000).toFixed(3)} د.أ` : null;
 
     return {
       success: true as const,
@@ -2292,11 +2191,11 @@ export async function getSaleDetailsForReceipt(query: string) {
         customerName: extraCreditData.customerName || sale.customerName?.split(' [')[0] || sale.customerName || 'عميل نقدي',
         customerPhone: extraCreditData.phone || null,
         dueDate: isCredit ? (extraCreditData.dueDate || null) : null,
-        notes: extraCreditData.notes || null,
+        notes: [returnNote, extraCreditData.notes].filter(Boolean).join(' | ') || null,
         isCredit,
         paymentStatus: sale.invoice?.paymentStatus || 'PAID',
         cashierName: sale.sellerNameSnapshot || sale.employee?.name || 'كاشير غزل',
-        items: sale.items.map((it: any) => ({
+        items: receiptLines.map((it: any) => ({
           name: it.name,
           size: it.size,
           quantity: it.quantity,
@@ -2304,10 +2203,10 @@ export async function getSaleDetailsForReceipt(query: string) {
           total: it.total,
           sku: it.sku
         })),
-        subtotal: sale.subtotal,
-        discount: sale.discount,
-        tax: sale.tax,
-        total: sale.total,
+        subtotal: partial ? summary.netTotalFils : sale.subtotal,
+        discount: partial ? Math.max(0, linesTotal - summary.netTotalFils) : sale.discount,
+        tax: partial ? Math.round((sale.tax * summary.netTotalFils) / Math.max(1, sale.total)) : sale.tax,
+        total: partial ? summary.netTotalFils : sale.total,
         paymentMethod: primaryPayment?.method || 'CASH',
         amountTendered: primaryPayment?.amountTendered || sale.total,
         changeDue: sale.invoice?.changeDueFils || 0
@@ -2356,6 +2255,7 @@ function filterResilientSales(filters?: {
     invoiceNumber: s.invoiceNumber || s.reference,
     createdAt: s.createdAt,
     total: s.total,
+    originalTotal: s.total,
     subtotal: s.subtotal || s.total,
     discount: s.discount || 0,
     tax: s.taxAmount || 0,
@@ -2420,7 +2320,7 @@ export async function getPOSSalesHistory(filters?: {
       };
     }
 
-    const [sales, employees, lastAccountingResetAt] = await Promise.all([
+    const [sales, employees, lastAccountingResetAt, deletedSaleKeys] = await Promise.all([
       prisma.sale.findMany({
         where,
         take,
@@ -2429,6 +2329,7 @@ export async function getPOSSalesHistory(filters?: {
           items: true,
           payments: true,
           invoice: true,
+          returns: { include: { items: true } },
           employee: { select: { id: true, name: true } }
         }
       }),
@@ -2436,7 +2337,8 @@ export async function getPOSSalesHistory(filters?: {
         select: { id: true, name: true },
         orderBy: { name: 'asc' }
       }),
-      getLastAccountingResetAt()
+      getLastAccountingResetAt(),
+      getDeletedSaleKeys(prisma).catch(() => [] as string[])
     ]);
 
     const mappedSales = sales.map(s => {
@@ -2446,28 +2348,35 @@ export async function getPOSSalesHistory(filters?: {
         if (pm?.terminalRef) meta = JSON.parse(pm.terminalRef);
       } catch {}
       const isCredit = pm?.method === 'CREDIT';
+      const summary = summarizeSale(s);
+      const held = remainingLines(s).filter((l) => l.quantity > 0);
+      // The note column of the cashier log is how a return shows up there.
+      const returnNote = summary.isFullyReturned
+        ? `↩ مرتجعة بالكامل (المسترد ${(summary.refundedFils / 1000).toFixed(3)} د.أ)`
+        : summary.isPartiallyReturned ? `↩ مرتجع جزئي ${(summary.refundedFils / 1000).toFixed(3)} د.أ` : null;
       return {
         id: s.id,
         reference: s.reference,
         invoiceNumber: s.invoice?.number || s.reference,
         createdAt: (s.completedAt || s.createdAt).toISOString(),
-        total: s.total,
-        subtotal: s.subtotal,
+        total: summary.netTotalFils,
+        originalTotal: s.total,
+        subtotal: summary.isPartiallyReturned || summary.isFullyReturned ? summary.netTotalFils : s.subtotal,
         discount: s.discount,
         tax: s.tax,
         customerName: meta.customerName || s.customerName?.split(' [')[0] || s.customerName || 'عميل نقدي',
         customerPhone: meta.phone || null,
         dueDate: isCredit ? (meta.dueDate || null) : null,
-        notes: meta.notes || (s as any).notes || null,
-        status: s.status,
-        isRefunded: s.status === 'REFUNDED',
-        isModified: ((s as any).notes && (s as any).notes.includes('تعديل')) || false,
-        refundAmountFils: s.status === 'REFUNDED' ? s.total : 0,
+        notes: [returnNote, meta.notes].filter(Boolean).join(' | ') || null,
+        status: summary.isFullyReturned ? 'REFUNDED' : s.status,
+        isRefunded: summary.isFullyReturned,
+        isModified: summary.isPartiallyReturned,
+        refundAmountFils: summary.refundedFils,
         paymentMethod: pm?.method || 'CASH',
         employeeName: s.sellerNameSnapshot || s.employee?.name || 'كاشير غزل',
         employeeId: s.employeeId,
-        itemsCount: s.items.reduce((sum, it) => sum + it.quantity, 0),
-        items: s.items.map(it => ({
+        itemsCount: held.reduce((sum, it) => sum + it.quantity, 0),
+        items: held.map(it => ({
           name: it.name,
           size: it.size,
           quantity: it.quantity,
@@ -2497,7 +2406,8 @@ export async function getPOSSalesHistory(filters?: {
       success: true as const,
       sales: finalSales,
       employees: finalEmployees,
-      lastAccountingResetAt
+      lastAccountingResetAt,
+      deletedSaleKeys
     };
   } catch (err: any) {
     console.warn('Prisma getPOSSalesHistory fallback active:', err);

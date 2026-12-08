@@ -7,6 +7,7 @@ import { getPOSSalesHistory } from '@/actions/pos';
 import { getAllOperatingExpenses, getAllFinancialVouchers } from '@/actions/finance';
 import { getProductSalesAnalytics } from '@/actions/product-reports';
 import { getPrintingSettings } from '@/actions/admin-pos';
+import { getProfitData } from '@/actions/admin-accounting';
 
 export default async function AdminSettlementsPage({
   searchParams
@@ -18,20 +19,25 @@ export default async function AdminSettlementsPage({
   const channel = resolvedParams?.channel;
   const initialQuery = resolvedParams?.q || resolvedParams?.tab;
 
-  const [initialData, posHistoryRes, expenses, vouchers, productAnalytics, printingSettings] = await Promise.all([
+  // Costs, profit and invoice deletion are admin-only.
+  const isAdmin = ['ADMIN', 'SUPER ADMIN'].includes((session.employee?.role?.name || '').toUpperCase());
+
+  const [initialData, posHistoryRes, expenses, vouchers, productAnalytics, printingSettings, profitData] = await Promise.all([
     getSettlementsDashboardData(channel),
     getPOSSalesHistory().catch(() => ({ sales: [] })),
     getAllOperatingExpenses().catch(() => []),
     getAllFinancialVouchers().catch(() => []),
     getProductSalesAnalytics().catch(() => undefined),
-    getPrintingSettings().catch(() => undefined)
+    getPrintingSettings().catch(() => undefined),
+    isAdmin ? getProfitData() : Promise.resolve(undefined)
   ]);
 
   const reportsData = {
     sales: posHistoryRes?.sales || [],
     expenses: expenses || [],
     vouchers: vouchers || [],
-    productAnalytics
+    productAnalytics,
+    profitRecords: profitData?.records
   };
 
   return (
@@ -48,6 +54,8 @@ export default async function AdminSettlementsPage({
           initialQueryParam={initialQuery}
           reportsData={reportsData}
           printingSettings={printingSettings}
+          profitData={profitData}
+          isAdmin={isAdmin}
         />
       </main>
     </div>

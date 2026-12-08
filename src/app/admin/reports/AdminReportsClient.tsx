@@ -10,15 +10,18 @@ import {
 } from 'lucide-react';
 import { ProductSalesAnalyticsResult, ProductSalesPerformanceItem } from '@/actions/product-reports';
 import { formatJordanDateTime, getJordanNowFormatted } from '@/lib/date';
+import type { ProfitRecord } from '@/lib/sale-accounting';
 
 interface Props {
   sales: any[];
   expenses: any[];
   vouchers: any[];
   productAnalytics?: ProductSalesAnalyticsResult;
+  /** Real cost of goods per sale; absent for non-admins. */
+  profitRecords?: ProfitRecord[];
 }
 
-export default function AdminReportsClient({ sales, expenses, vouchers, productAnalytics }: Props) {
+export default function AdminReportsClient({ sales, expenses, vouchers, productAnalytics, profitRecords }: Props) {
   const [timeRange, setTimeRange] = useState<'today' | 'week' | 'month' | 'all'>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -135,7 +138,11 @@ export default function AdminReportsClient({ sales, expenses, vouchers, productA
   const creditSalesFils = filteredSales.filter(s => s.paymentMethod === 'CREDIT').reduce((acc, s) => acc + (s.total || 0), 0);
 
   const totalExpensesFils = expenses.reduce((acc, e) => acc + (e.amountFils || 0), 0);
-  const cogsFils = Math.round(totalSalesFils * 0.65);
+  const costBySale = useMemo(
+    () => new Map((profitRecords || []).map((r) => [r.id, r.lines.reduce((acc, l) => acc + l.costFils, 0)])),
+    [profitRecords]
+  );
+  const cogsFils = filteredSales.reduce((acc, s) => acc + (costBySale.get(s.id) || 0), 0);
   const grossProfitFils = totalSalesFils - cogsFils;
   const estimatedProfitFils = grossProfitFils - totalExpensesFils;
 
@@ -336,7 +343,7 @@ export default function AdminReportsClient({ sales, expenses, vouchers, productA
             <TrendingUp className={`w-4 h-4 ${estimatedProfitFils >= 0 ? 'text-emerald-600' : 'text-rose-600'}`} />
           </div>
           <div className={`text-2xl font-black font-mono ${estimatedProfitFils >= 0 ? 'text-emerald-600' : 'text-rose-600'}`} dir="ltr">
-            {(estimatedProfitFils / 1000).toFixed(3)} د.أ
+            {profitRecords ? `${(estimatedProfitFils / 1000).toFixed(3)} د.أ` : 'للمدير فقط'}
           </div>
           <span className={`text-[10px] font-bold mt-1 block ${estimatedProfitFils >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
             {estimatedProfitFils >= 0 ? `هامش ربح تشغيلي ~${profitMarginPercent}%` : `عجز / خسارة تشغيلية ~${profitMarginPercent}%`}

@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/db';
 import { requirePermission } from '@/lib/dal';
+import { remainingLines } from '@/lib/sale-accounting';
 
 export interface ProductSalesPerformanceItem {
   id: string;
@@ -35,9 +36,10 @@ export async function getProductSalesAnalytics(): Promise<ProductSalesAnalyticsR
   // 1. Gather real DB POS sales items
   const posItemCounts = new Map<string, { qty: number; revenue: number }>();
   try {
-    const saleItems = await prisma.saleItem.findMany({
-      include: { sale: true }
+    const sales = await prisma.sale.findMany({
+      include: { items: true, returns: { include: { items: true } }, invoice: { select: { taxModeSnapshot: true } } }
     });
+    const saleItems = sales.flatMap((sale) => remainingLines(sale)).filter((line) => line.quantity > 0);
     for (const item of saleItems) {
       const key = (item.sku || item.name || '').toLowerCase().trim();
       const existing = posItemCounts.get(key) || { qty: 0, revenue: 0 };
