@@ -13,6 +13,9 @@ if (process.env.NODE_ENV === 'development') {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // GHAZAL_LOCAL_BUILD=1 produces a self-contained Node server (.next/standalone)
+  // that runs on the cashier PC against its local PostgreSQL. Cloud builds are unchanged.
+  ...(process.env.GHAZAL_LOCAL_BUILD === '1' ? { output: 'standalone' } : {}),
   serverExternalPackages: ['argon2', 'xlsx', '@prisma/client', '@prisma/adapter-pg', 'pg'],
   experimental: {
     serverActions: {

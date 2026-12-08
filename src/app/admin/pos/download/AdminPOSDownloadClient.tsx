@@ -27,12 +27,14 @@ interface FileInfo {
 }
 
 interface AdminPOSDownloadClientProps {
+  localPackage?: FileInfo;
   zipFile: FileInfo;
   sqlFile: FileInfo;
   batFile: FileInfo;
 }
 
 export default function AdminPOSDownloadClient({
+  localPackage,
   zipFile,
   sqlFile,
   batFile,
@@ -65,6 +67,53 @@ export default function AdminPOSDownloadClient({
             <p className="text-sm text-zinc-600 max-w-2xl leading-relaxed">
               تحميل حزمة التثبيت المتكاملة لنقاط البيع في الفرع: تشمل تطبيق سطح المكتب (Windows EXE)، مخطط قواعد البيانات (SQL)، وملف التشغيل السريع (.bat) لتشغيل الكاشير المستقل وربطه بالمتجر.
             </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Local full-system package (private, admin-only signed download) */}
+      <div className="bg-white rounded-3xl p-6 sm:p-8 border-2 border-emerald-300 shadow-sm relative overflow-hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
+                <HardDrive className="w-7 h-7" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-xl font-extrabold text-zinc-900">النسخة المحلية الكاملة للكاشير (سريعة + أوفلاين)</h3>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">موصى بها</span>
+                </div>
+                <p className="text-xs text-zinc-500 font-mono mt-1">
+                  {localPackage?.exists
+                    ? `الحجم: ${localPackage.sizeFormatted}${localPackage.lastModified ? ` • آخر تحديث: ${localPackage.lastModified}` : ''}`
+                    : 'لم يتم رفع الحزمة بعد'}
+                </p>
+              </div>
+            </div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-zinc-700">
+              <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />المشروع كاملاً يعمل على جهاز الكاشير</li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />قاعدة بيانات PostgreSQL محلية + ملف SQL كامل</li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />مزامنة تلقائية مع الموقع كل 20 ثانية بالاتجاهين</li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />يستمر بالبيع عند انقطاع الإنترنت</li>
+            </ul>
+            <p className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+              الحزمة تحتوي بيانات المتجر ورابط قاعدة البيانات: رابط التحميل خاص بالمدير وصالح 10 دقائق فقط. لا تشاركه.
+            </p>
+          </div>
+          <div className="shrink-0">
+            {localPackage?.exists ? (
+              <a
+                href="/api/admin/pos/local-package"
+                className="px-8 py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl transition shadow-md flex items-center justify-center gap-3 text-base"
+              >
+                <Download className="w-5 h-5" />
+                <span>تحميل النسخة المحلية (ZIP)</span>
+              </a>
+            ) : (
+              <span className="px-8 py-4 bg-zinc-100 text-zinc-500 font-bold rounded-2xl flex items-center justify-center text-sm">غير متوفرة حالياً</span>
+            )}
           </div>
         </div>
       </div>

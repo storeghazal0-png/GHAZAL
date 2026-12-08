@@ -86,7 +86,32 @@ function saveConfig(cfg: DeviceConfig): boolean {
 
 let mainWindow: BrowserWindow | null = null;
 
-function createWindow() {
+const CLOUD_POS_URL = 'https://www.ghazal-mackup.com/pos/cashier';
+const LOCAL_POS_URL = 'http://127.0.0.1:3000/pos/cashier';
+
+/**
+ * Prefer the local node (the full project running on this PC, started by the
+ * GHAZAL POS local package) and fall back to the cloud site when it is not up.
+ */
+async function resolveStartUrl(): Promise<string> {
+  const candidates = [process.env.GHAZAL_POS_URL, LOCAL_POS_URL].filter(Boolean) as string[];
+  for (const url of candidates) {
+    try {
+      const probe = new URL('/pos/login', url).toString();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      const res = await fetch(probe, { signal: controller.signal, redirect: 'manual' }).finally(() => clearTimeout(timer));
+      if (res.status > 0 && res.status < 500) return url;
+    } catch { /* not reachable, try next */ }
+  }
+  return CLOUD_POS_URL;
+}
+
+let activePosUrl = CLOUD_POS_URL;
+
+async function createWindow() {
+  activePosUrl = await resolveStartUrl();
+  console.log(`[POS] start URL: ${activePosUrl}`);
   const config = loadConfig();
 
   mainWindow = new BrowserWindow({
@@ -117,6 +142,12 @@ function createWindow() {
     if (!mainWindow) return;
     mainWindow.loadURL(url).catch((err) => {
       console.warn('Failed to load URL:', url, err);
+      // Local node down: keep selling through the website instead of a dead screen.
+      if (url.startsWith('http://127.0.0.1') && url !== CLOUD_POS_URL) {
+        activePosUrl = CLOUD_POS_URL;
+        loadTarget(CLOUD_POS_URL);
+        return;
+      }
       showFallbackScreen(url);
     });
   };
@@ -282,13 +313,13 @@ function createWindow() {
       const destination = new URL(navigationUrl);
       if (destination.pathname.startsWith('/admin')) {
         event.preventDefault();
-        loadTarget('https://www.ghazal-mackup.com/pos/cashier');
+        loadTarget(activePosUrl);
         return;
       }
     } catch {}
     if (navigationUrl.includes('netlify.app') || navigationUrl.includes('ghazal-store-jo')) {
       event.preventDefault();
-      loadTarget('https://www.ghazal-mackup.com/pos/cashier');
+      loadTarget(activePosUrl);
     }
   });
 
@@ -317,7 +348,7 @@ function createWindow() {
   });
 
   // Fast load of server URL
-  loadTarget('https://www.ghazal-mackup.com/pos/cashier');
+  loadTarget(activePosUrl);
 
   // Shortcut registrations for Cashier Speed
   globalShortcut.register('F2', () => {

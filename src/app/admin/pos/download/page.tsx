@@ -5,6 +5,7 @@ import { Metadata } from 'next';
 import { requireAuth } from '@/lib/dal';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import AdminPOSDownloadClient from './AdminPOSDownloadClient';
+import { getPOSLocalPackageInfo } from '@/lib/pos-local-package';
 
 export const metadata: Metadata = {
   title: 'تحميل برنامج كاشير غزل (EXE & SQL) | إدارة النظام',
@@ -57,11 +58,19 @@ export default async function AdminPOSDownloadPage() {
     lastModified: batStat ? batStat.mtime.toLocaleDateString('ar-JO') : undefined,
   };
 
+  const localPkg = await getPOSLocalPackageInfo();
+  const localPackageInfo = {
+    name: 'GHAZAL-POS-Local.zip',
+    sizeFormatted: localPkg.size ? formatBytes(localPkg.size) : '—',
+    exists: localPkg.exists,
+    lastModified: localPkg.updatedAt ? new Date(localPkg.updatedAt).toLocaleDateString('ar-JO') : undefined,
+  };
+
   return (
     <div className="flex flex-col md:flex-row min-h-screen bg-[var(--color-ivory-100)] overflow-hidden" dir="rtl">
       <AdminSidebar employeeName={session.employee.name} roleName={session?.employee?.role?.name || 'ADMIN'} />
       <main className="flex-1 overflow-y-auto w-full max-w-full">
-        <AdminPOSDownloadClient zipFile={zipInfo} sqlFile={sqlInfo} batFile={batInfo} />
+        <AdminPOSDownloadClient localPackage={localPackageInfo} zipFile={zipInfo} sqlFile={sqlInfo} batFile={batInfo} />
       </main>
     </div>
   );

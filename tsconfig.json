@@ -35,6 +35,8 @@
     "scripts",
     "e2e",
     "desktop",
+    "pos-local",
+    "pos-local-build",
     "prisma.config.ts"
   ]
 }

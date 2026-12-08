@@ -117,3 +117,6 @@ brain
 
 .vercel
 .env*
+
+# Local cashier package build workspace (contains DB dump + credentials, never commit)
+/pos-local-build/
