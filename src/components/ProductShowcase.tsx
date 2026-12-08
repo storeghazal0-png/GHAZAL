@@ -48,17 +48,23 @@ export function ProductShowcase({
 
   const productName = isAr ? product.nameAr : (product.nameEn || product.nameAr);
 
-  // Check what attributes exist across variants (allowing independent selection of scent, shade, and size)
+  // Only one option dimension is shown: the type chosen in the admin form.
+  // Products without a chosen type fall back to what their variant data contains.
   const distinctShades = new Set(variants.map(v => v.shade).filter(Boolean));
   const distinctScents = new Set(variants.map(v => v.scent || v.colorName).filter(Boolean));
   const distinctSizes = new Set(variants.map(v => v.size).filter(s => s && !['standard', 'standerd', 'افتراضي', 'قياسي', 'default'].includes(s.trim().toLowerCase())));
   const declaredVariantType = product?.variantType;
+  const hasDeclaredType = ['SHADE', 'SCENT', 'SIZE'].includes(declaredVariantType);
 
-  const hasShades = distinctShades.size > 0 || variants.some(v => Boolean(v.colorHex));
-  const hasScents = declaredVariantType === 'SCENT' || distinctScents.size > 0;
-  const hasSizes = declaredVariantType === 'SIZE'
-    ? distinctSizes.size > 0 || variants.length > 1
-    : !declaredVariantType && (distinctSizes.size > 1 || (distinctSizes.size === 1 && !hasShades && !hasScents && variants.length > 1));
+  const hasShades = hasDeclaredType
+    ? declaredVariantType === 'SHADE'
+    : distinctShades.size > 0 || variants.some(v => Boolean(v.colorHex));
+  const hasScents = hasDeclaredType
+    ? declaredVariantType === 'SCENT'
+    : !hasShades && distinctScents.size > 0;
+  const hasSizes = hasDeclaredType
+    ? declaredVariantType === 'SIZE' && (distinctSizes.size > 0 || variants.length > 1)
+    : !declaredVariantType && !hasShades && !hasScents && distinctSizes.size > 0 && variants.length > 1;
   const hasGenericVariants = !hasShades && !hasScents && !hasSizes && variants.length > 1;
 
   const handleSelectVariant = (v: Variant) => {
@@ -279,10 +285,10 @@ export function ProductShowcase({
                             alt={v.shade || ''}
                             className="w-5 h-5 rounded-md object-contain shrink-0 border border-zinc-200 bg-white"
                           />
-                        ) : (
+                        ) : v.colorHex && (
                           <span
                             className="w-4 h-4 rounded-full border border-black/10 shrink-0 shadow-2xs flex items-center justify-center"
-                            style={{ backgroundColor: v.colorHex || '#E6007E' }}
+                            style={{ backgroundColor: v.colorHex }}
                           >
                             {isSelected && <Check className="w-2.5 h-2.5 text-white" />}
                           </span>

@@ -136,7 +136,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       price: v.price,
       compareAt: null,
       stock: v.stock,
-      colorHex: v.colorHex || '#E6007E',
+      colorHex: v.colorHex,
       imageUrl: (v as any).imageUrl || (v as any).image || null,
     })),
   };

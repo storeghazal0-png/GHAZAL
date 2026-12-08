@@ -154,7 +154,7 @@ export function ProductEditForm({
       return {
         id: v.id,
         size: v.size,
-        shade: v.shade || '',
+        shade: v.shade || (initialVariantType() === 'SHADE' ? v.colorName || '' : ''),
         colorName: v.colorName || '',
         colorHex: v.colorHex || '',
         imageUrl: v.imageUrl || '',
@@ -303,7 +303,7 @@ export function ProductEditForm({
           size: 'Standard',
           shade: '',
           colorName: '',
-          colorHex: '#E6007E',
+          colorHex: '',
           imageUrl: '',
           barcode: '',
           sku: `${initialData.sku}-01`,
@@ -320,8 +320,6 @@ export function ProductEditForm({
             ...v,
             size: 'Standard',
             shade: v.shade || nextIdx,
-            colorName: v.colorName || `لون ${nextIdx}`,
-            colorHex: v.colorHex || '#E6007E',
           };
         }
         if (type === 'SCENT') {
@@ -354,7 +352,7 @@ export function ProductEditForm({
         size: variantType === 'SIZE' ? '' : 'Standard',
         shade: variantType === 'SHADE' ? nextIdx : '',
         colorName: '',
-        colorHex: '#E6007E',
+        colorHex: '',
         imageUrl: '',
         barcode: '',
         sku: `${initialData.sku}-${nextIdx}`,
@@ -407,7 +405,7 @@ export function ProductEditForm({
           id: (v as any).id || undefined,
           size: variantType === 'SIZE' ? (v.size || 'Standard') : 'Standard',
           shade: variantType === 'SHADE' ? (v.shade || null) : null,
-          colorName: variantType === 'SHADE' ? (v.colorName || null) : (variantType === 'SCENT' ? (v.colorName || null) : null),
+          colorName: variantType === 'SCENT' ? (v.colorName || null) : null,
           colorHex: variantType === 'SHADE' ? (v.colorHex || null) : null,
           imageUrl: v.imageUrl || null,
           barcode: v.barcode ? v.barcode.trim() : null,
@@ -724,7 +722,7 @@ export function ProductEditForm({
               }`}
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-                {/* 1. If SHADE: Shade Number + Color Name + Color Swatch */}
+                {/* 1. If SHADE: Shade Number + optional Color Swatch */}
                 {variantType === 'SHADE' && (
                   <>
                     <div>
@@ -733,24 +731,14 @@ export function ProductEditForm({
                         type="text"
                         value={v.shade || ''}
                         onChange={e => updateVariant(i, 'shade', e.target.value)}
+                        required
                         placeholder="01, 120, Light"
                         className="w-full border border-zinc-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-[#E6007E] bg-white"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-zinc-600 mb-1">اسم اللون</label>
-                      <input
-                        type="text"
-                        value={v.colorName || ''}
-                        onChange={e => updateVariant(i, 'colorName', e.target.value)}
-                        placeholder="وردي ناعم"
-                        className="w-full border border-zinc-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-[#E6007E] bg-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-zinc-600 mb-1">كود اللون</label>
+                      <label className="block text-[11px] font-bold text-zinc-600 mb-1">رمز اللون (Swatch) <span className="text-zinc-400 font-normal">(اختياري)</span></label>
                       <div className="flex items-center gap-1.5">
                         <input
                           type="color"

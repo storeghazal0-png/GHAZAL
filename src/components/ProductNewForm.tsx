@@ -185,8 +185,8 @@ export function ProductNewForm({
         {
           size: 'Standard',
           shade: '01',
-          colorName: 'طبيعي Natural',
-          colorHex: '#E6007E',
+          colorName: '',
+          colorHex: '',
           imageUrl: '',
           barcode: '',
           sku: `${autoSku}-01`,
@@ -239,7 +239,7 @@ export function ProductNewForm({
         size: variantType === 'SIZE' ? '' : 'Standard',
         shade: variantType === 'SHADE' ? nextIdx : '',
         colorName: '',
-        colorHex: '#E6007E',
+        colorHex: '',
         imageUrl: '',
         barcode: '',
         sku: `${autoSku}-${nextIdx}`,
@@ -334,7 +334,7 @@ export function ProductNewForm({
       const variantsForAction = variants.map((v, idx) => ({
         size: variantType === 'SIZE' ? (v.size || 'Standard') : 'Standard',
         shade: variantType === 'SHADE' ? (v.shade || null) : null,
-        colorName: variantType === 'SHADE' ? (v.colorName || null) : (variantType === 'SCENT' ? (v.colorName || null) : null),
+        colorName: variantType === 'SCENT' ? (v.colorName || null) : null,
         colorHex: variantType === 'SHADE' ? (v.colorHex || null) : null,
         imageUrl: v.imageUrl || null,
         barcode: v.barcode ? v.barcode.trim() : null,
@@ -647,7 +647,7 @@ export function ProductNewForm({
           {variants.map((v, i) => (
             <div key={i} className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/50 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-                {/* 1. If SHADE: Shade Number + Color Name + Color Swatch */}
+                {/* 1. If SHADE: Shade Number + optional Color Swatch */}
                 {variantType === 'SHADE' && (
                   <>
                     <div>
@@ -656,24 +656,14 @@ export function ProductNewForm({
                         type="text"
                         value={v.shade}
                         onChange={e => updateVariant(i, 'shade', e.target.value)}
+                        required
                         placeholder="01, 120, Light"
                         className="w-full border border-zinc-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-[#E6007E] bg-white"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-zinc-600 mb-1">اسم اللون</label>
-                      <input
-                        type="text"
-                        value={v.colorName}
-                        onChange={e => updateVariant(i, 'colorName', e.target.value)}
-                        placeholder="وردي ناعم / Rose"
-                        className="w-full border border-zinc-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-[#E6007E] bg-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-zinc-600 mb-1">رمز اللون (Swatch)</label>
+                      <label className="block text-[11px] font-bold text-zinc-600 mb-1">رمز اللون (Swatch) <span className="text-zinc-400 font-normal">(اختياري)</span></label>
                       <div className="flex items-center gap-1.5">
                         <input
                           type="color"
