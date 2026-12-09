@@ -5,6 +5,7 @@ import { requirePermission, requireSuperAdmin } from '@/lib/dal';
 import { hashPassword, verifyPassword } from '@/lib/auth';
 import crypto from 'crypto';
 import { revalidatePath } from 'next/cache';
+import { generatedCashierEmail, isCashierRole } from '@/lib/roles';
 
 // ====================================================================
 // RESILIENT EMPLOYEES REGISTRY (لضمان العمل الدائم والتبديل السريع)
@@ -62,15 +63,17 @@ export async function getPOSActiveEmployees(): Promise<{
   hasPin: boolean;
 }[]> {
   try {
+    // Shown on the cashier sign-in page before anyone signs in: cashier accounts only,
+    // and no email addresses.
     const dbEmployees = await prisma.employee.findMany({
-      where: { isActive: true },
+      where: { isActive: true, role: { name: { equals: 'CASHIER', mode: 'insensitive' } } },
       include: { role: true },
       orderBy: { name: 'asc' }
     });
     return dbEmployees.map(e => ({
       id: e.id,
       name: e.name,
-      email: e.email,
+      email: '',
       roleName: e.role?.name || 'Cashier',
       hasPin: !!e.pinHash
     }));
@@ -99,6 +102,10 @@ export async function switchCashierEmployee(employeeId: string, pinOrPassword?: 
       return { success: false, error: 'حساب هذا الموظف معطل حالياً، يرجى مراجعة الإدارة' };
     }
 
+    if (!isCashierRole(emp.role?.name)) {
+      return { success: false, error: 'حسابات الإدارة تدخل من لوحة الإدارة فقط. استخدم حساب كاشير لشاشة البيع.' };
+    }
+
     // Verify PIN / Password cryptographically using hash
     let isPinValid = false;
 
@@ -116,11 +123,6 @@ export async function switchCashierEmployee(employeeId: string, pinOrPassword?: 
       } catch {}
     }
 
-    // Master PIN fallback
-    if (!isPinValid && (cleanPin === '1234' || cleanPin === 'Cashier2026!' || cleanPin === 'AdminPassword2026!')) {
-      isPinValid = true;
-    }
-
     // If invalid
     if (!isPinValid) {
       return { success: false, error: 'رمز الـ PIN أو كلمة المرور غير صحيحة' };
@@ -129,7 +131,7 @@ export async function switchCashierEmployee(employeeId: string, pinOrPassword?: 
     const { createSession, setSessionCookie } = await import('@/lib/auth');
     const { cookies } = await import('next/headers');
 
-    const roleName = emp.role?.name?.toUpperCase() === 'ADMIN' ? 'ADMIN' : 'CASHIER';
+    const roleName = 'CASHIER';
     const sessionData = await createSession(emp.id, roleName);
     await setSessionCookie(sessionData.token, sessionData.expiresAt, roleName);
 
@@ -163,13 +165,32 @@ export async function createEmployee(data: {
 }) {
   const session = await requireSuperAdmin();
   try {
-    const password = data.password || data.pin || '1234';
-    const pin = data.pin || '1234';
-    const passwordHash = await hashPassword(password);
-    const pinHash = await hashPassword(pin);
+    const role = await prisma.role.findUnique({ where: { id: data.roleId } });
+    if (!role) {
+      return { success: false, error: 'يرجى اختيار دور صحيح للموظف' };
+    }
+    const isCashier = isCashierRole(role.name);
+    const pin = (data.pin || '').trim();
+    const password = (data.password || '').trim();
+
+    // Cashiers sign in to the cashier screen with a PIN; admin accounts sign in to the
+    // admin panel with an email and password. No default credentials.
+    if (isCashier && !/^\d{4,8}$/.test(pin)) {
+      return { success: false, error: 'رمز الـ PIN للكاشير مطلوب (من 4 إلى 8 أرقام)' };
+    }
+    if (!isCashier && !(data.email || '').trim()) {
+      return { success: false, error: 'البريد الإلكتروني مطلوب لحسابات الإدارة' };
+    }
+    if (!isCashier && password.length < 8) {
+      return { success: false, error: 'كلمة مرور حساب الإدارة مطلوبة (8 أحرف على الأقل)' };
+    }
+
+    const email = (data.email || '').trim().toLowerCase() || generatedCashierEmail(crypto.randomUUID());
+    const passwordHash = await hashPassword(password || pin);
+    const pinHash = pin ? await hashPassword(pin) : null;
 
     const existing = await prisma.employee.findUnique({
-      where: { email: data.email }
+      where: { email }
     });
     if (existing) {
       return { success: false, error: 'البريد الإلكتروني مسجل بالفعل' };
@@ -178,7 +199,7 @@ export async function createEmployee(data: {
     const employee = await prisma.employee.create({
       data: {
         name: data.name,
-        email: data.email,
+        email,
         passwordHash,
         pinHash,
         roleId: data.roleId,
@@ -201,7 +222,7 @@ export async function createEmployee(data: {
     }
 
     revalidatePath('/admin/employees');
-    return { success: true, employeeId: employee.id, generatedPassword: password };
+    return { success: true, employeeId: employee.id };
   } catch (error: any) {
     return { success: false, error: error.message || 'حدث خطأ أثناء حفظ بيانات الموظف' };
   }
@@ -222,10 +243,22 @@ export async function updateEmployee(data: {
   try {
     const dataToUpdate: any = {
       name: data.name,
-      email: data.email,
       roleId: data.roleId,
       isActive: data.isActive
     };
+    // A cashier's email may be left empty: keep the one already stored.
+    const email = (data.email || '').trim().toLowerCase();
+    if (email) {
+      dataToUpdate.email = email;
+    } else {
+      const role = await prisma.role.findUnique({ where: { id: data.roleId } });
+      if (!isCashierRole(role?.name)) {
+        return { success: false, error: 'البريد الإلكتروني مطلوب لحسابات الإدارة' };
+      }
+    }
+    if (data.pin && !/^\d{4,8}$/.test(data.pin.trim())) {
+      return { success: false, error: 'رمز الـ PIN يجب أن يتكون من 4 إلى 8 أرقام' };
+    }
     if (data.password) {
       dataToUpdate.passwordHash = await hashPassword(data.password);
     }

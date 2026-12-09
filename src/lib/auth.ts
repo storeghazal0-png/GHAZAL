@@ -6,6 +6,7 @@ import { cookies } from 'next/headers';
 const SESSION_COOKIE_NAME = 'ghazal_session';
 const ADMIN_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
 const CASHIER_IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000;
+const CASHIER_COOKIE_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const SESSION_SECRET = process.env.SESSION_SECRET || 'ghazal-perfumes-erp-pos-secret-key-2026';
 
 export async function hashPassword(password: string): Promise<string> {
@@ -297,13 +298,17 @@ export async function setSessionCookie(token: string, expiresAt: Date, role?: st
   const normalizedRole = role?.toUpperCase() || (token.startsWith('ghazal_cashier_') ? 'CASHIER' : 'ADMIN');
   const isCashier = normalizedRole === 'CASHIER';
   
-  const maxAge = isCashier ? CASHIER_IDLE_TIMEOUT_MS / 1000 : ADMIN_IDLE_TIMEOUT_MS / 1000;
+  // The cashier cookie is not renewed while the screen is in use, so it must outlive
+  // the longest cashier-screen session (posSessionLifetimeHours, at most 24 h).
+  // Otherwise a sale sent after the cookie expired comes back as the sign-in page.
+  // The server still ends the session itself after 12 idle hours.
+  const maxAge = isCashier ? CASHIER_COOKIE_LIFETIME_MS / 1000 : ADMIN_IDLE_TIMEOUT_MS / 1000;
 
   const cookieOptions = {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax' as const,
-    expires: expiresAt,
+    expires: isCashier ? new Date(Date.now() + CASHIER_COOKIE_LIFETIME_MS) : expiresAt,
     maxAge,
     path: '/',
   };

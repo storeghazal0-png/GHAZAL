@@ -51,7 +51,7 @@ import { UnifiedReceiptPreview } from '@/components/UnifiedReceiptPreview';
 import { printReceiptUnified } from '@/lib/pos-print';
 import { formatJordanDate } from '@/lib/date';
 import { getPOSActiveEmployees, switchCashierEmployee } from '@/actions/employees';
-import { verifyUnlockPassword } from '@/actions/auth';
+import { verifyUnlockPassword, endPOSSession } from '@/actions/auth';
 import ProductMainAccords, { AccordData } from './ProductMainAccords';
 import { POSOrdersPanel } from './POSOrdersPanel';
 
@@ -843,9 +843,11 @@ export function POSCashierWorkspace({
     };
   }, []);
 
-  const handleLogoutAction = () => {
+  const handleLogoutAction = async () => {
     broadcastChannelRef.current?.postMessage('LOGOUT');
-    window.location.href = '/login';
+    // End the session on the server too, then always return to the cashier sign-in.
+    await endPOSSession().catch(() => null);
+    window.location.href = '/pos/login';
   };
 
   // Activity tracking for idle state trigger
@@ -2765,10 +2767,17 @@ export function POSCashierWorkspace({
           err?.name === 'AbortError' ||
           /fetch|network|connect|TIMEOUT|failed to fetch|NetworkError|ECONNRESET|ETIMEDOUT/i.test(errMsg);
 
+        // Next.js reports a request that was bounced to the sign-in page (session
+        // cookie gone) as an "unexpected response". Nothing was saved.
+        const sessionEnded = /unexpected response was received from the server/i.test(errMsg);
+
         if (isBrowserOffline || looksLikeNetworkError) {
           // Genuine connectivity failure: safe to queue offline and retry sync later.
           if (isBrowserOffline) setIsOnline(false);
           await processLocallyAsOffline();
+        } else if (sessionEnded) {
+          alert('انتهت جلسة الدخول، ولم تُحفظ هذه الفاتورة. سجّل الدخول من جديد ثم أعد إدخالها.');
+          await handleLogoutAction();
         } else {
           // A real server/application error (not connectivity). Surface it instead of
           // silently queueing it offline — an invoice that can never sync would print
@@ -6107,7 +6116,7 @@ export function POSCashierWorkspace({
                   ) : (
                     activeEmployeesList.map((emp) => (
                       <option key={emp.id} value={emp.id}>
-                        {emp.name} ({emp.roleName === 'Admin' ? 'مدير' : 'كاشير'})
+                        {emp.name}
                       </option>
                     ))
                   )}
@@ -6118,7 +6127,6 @@ export function POSCashierWorkspace({
               <div>
                 <label className="block text-xs font-extrabold text-zinc-700 mb-1.5 flex items-center justify-between">
                   <span>رمز الـ PIN أو كلمة المرور:</span>
-                  <span className="text-[10px] text-zinc-400 font-normal">الافتراضي: 1234</span>
                 </label>
                 <input
                   type="password"

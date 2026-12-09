@@ -14,6 +14,7 @@ import {
   toggleEmployeeStatus, 
   deleteEmployee 
 } from '@/actions/employees';
+import { isGeneratedCashierEmail } from '@/lib/roles';
 
 export interface EmployeeRole {
   id: string;
@@ -71,6 +72,8 @@ export default function AdminEmployeesClient({
   // Auto-find roles IDs (ONLY ADMIN and CASHIER)
   const adminRole = roles.find(r => r.name.toUpperCase() === 'ADMIN' || r.name === 'Admin');
   const cashierRole = roles.find(r => r.name.toUpperCase() === 'CASHIER' || r.name === 'Cashier');
+  // Cashier: name + PIN, email optional, cashier screen only. Admin: email + password, admin panel only.
+  const isCashierForm = !!cashierRole && formRoleId === cashierRole.id;
 
   // Open Create Modal
   const handleOpenCreate = () => {
@@ -78,8 +81,8 @@ export default function AdminEmployeesClient({
     setFormName('');
     setFormEmail('');
     setFormPassword('');
-    setFormPin('1234');
-    setFormRoleId(adminRole?.id || roles[0]?.id || '');
+    setFormPin('');
+    setFormRoleId(cashierRole?.id || adminRole?.id || roles[0]?.id || '');
     setFormIsActive(true);
     setShowPassword(false);
     setShowPin(false);
@@ -91,7 +94,7 @@ export default function AdminEmployeesClient({
   const handleOpenEdit = (emp: EmployeeItem) => {
     setEditingEmployee(emp);
     setFormName(emp.name);
-    setFormEmail(emp.email);
+    setFormEmail(isGeneratedCashierEmail(emp.email) ? '' : emp.email);
     setFormPassword('');
     setFormPin('');
     setFormRoleId(emp.roleId);
@@ -120,12 +123,27 @@ export default function AdminEmployeesClient({
     const password = formPassword.trim();
     const pin = formPin.trim();
 
-    if (!name || !email || !formRoleId) {
+    if (!name || !formRoleId || (!isCashierForm && !email)) {
       setFormError('يرجى ملء جميع الحقول الإلزامية');
       return;
     }
 
-    if (!editingEmployee && !password) {
+    if (pin && !/^\d{4,8}$/.test(pin)) {
+      setFormError('رمز الـ PIN يجب أن يتكون من 4 إلى 8 أرقام');
+      return;
+    }
+
+    if (!editingEmployee && isCashierForm && !pin) {
+      setFormError('يرجى إدخال رمز PIN للكاشير الجديد');
+      return;
+    }
+
+    if (!isCashierForm && password && password.length < 8) {
+      setFormError('كلمة المرور يجب أن تكون 8 أحرف على الأقل');
+      return;
+    }
+
+    if (!editingEmployee && !isCashierForm && !password) {
       setFormError('يرجى إدخال كلمة مرور للمسؤول الجديد');
       return;
     }
@@ -169,8 +187,8 @@ export default function AdminEmployeesClient({
         const res = await createEmployee({
           name,
           email,
-          password: password || '1234',
-          pin: pin || '1234',
+          password: isCashierForm ? undefined : password,
+          pin: isCashierForm ? pin : undefined,
           roleId: formRoleId,
           isActive: formIsActive,
           bootstrapAdminId: currentEmployeeId,
@@ -186,7 +204,7 @@ export default function AdminEmployeesClient({
             role: selectedRoleObj,
             isActive: formIsActive,
             hasPin: !!pin,
-            hasPassword: true,
+            hasPassword: !isCashierForm,
             createdAt: new Date().toISOString(),
           };
 
@@ -442,7 +460,7 @@ export default function AdminEmployeesClient({
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-zinc-400 font-mono truncate" dir="ltr">{emp.email}</p>
+                      <p className="text-[11px] text-zinc-400 font-mono truncate" dir="ltr">{isGeneratedCashierEmail(emp.email) ? 'دخول برمز PIN' : emp.email}</p>
                     </div>
                   </div>
 
@@ -568,7 +586,7 @@ export default function AdminEmployeesClient({
             {/* Modal Form */}
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               
-              {/* Name & Email */}
+              {/* Name & Email (email only for admin accounts) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-zinc-700 mb-1">الاسم الكامل: *</label>
@@ -582,6 +600,7 @@ export default function AdminEmployeesClient({
                   />
                 </div>
 
+                {!isCashierForm && (
                 <div>
                   <label className="block font-bold text-zinc-700 mb-1">البريد الإلكتروني: *</label>
                   <input
@@ -594,9 +613,11 @@ export default function AdminEmployeesClient({
                     dir="ltr"
                   />
                 </div>
+                )}
               </div>
 
-              {/* Password with Eye Toggle */}
+              {/* Password with Eye Toggle (admin accounts) */}
+              {!isCashierForm && (
               <div>
                 <label className="block font-bold text-zinc-700 mb-1">
                   {editingEmployee ? 'تحديث كلمة المرور (اتركه فارغاً لعدم التغيير):' : 'كلمة المرور الخاصة بالحساب: *'}
@@ -605,6 +626,7 @@ export default function AdminEmployeesClient({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required={!editingEmployee}
+                    minLength={8}
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                     placeholder={editingEmployee ? 'اتركه فارغاً للحفاظ على كلمة المرور السابقة' : 'أدخل كلمة مرور قوية'}
@@ -623,19 +645,23 @@ export default function AdminEmployeesClient({
                   💡 زر العين يتيح لك رؤية كلمة المرور والتأكد من صحتها قبل الحفظ.
                 </p>
               </div>
+              )}
 
-              {/* PIN Code with Eye Toggle */}
+              {/* PIN Code with Eye Toggle (cashier accounts) */}
+              {isCashierForm && (
               <div>
                 <label className="block font-bold text-zinc-700 mb-1">
-                  رمز PIN السريع للكاشير (4 أرقام):
+                  {editingEmployee ? 'تحديث رمز PIN (اتركه فارغاً لعدم التغيير):' : 'رمز PIN لدخول الكاشير (4 إلى 8 أرقام): *'}
                 </label>
                 <div className="relative">
                   <input
                     type={showPin ? 'text' : 'password'}
                     maxLength={8}
+                    inputMode="numeric"
+                    required={!editingEmployee}
                     value={formPin}
-                    onChange={(e) => setFormPin(e.target.value)}
-                    placeholder="1234"
+                    onChange={(e) => setFormPin(e.target.value.replace(/\D/g, ''))}
+                    placeholder="••••"
                     className="w-full ps-3.5 pe-10 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl font-mono tracking-widest text-zinc-800 outline-none focus:border-[#E6007E]"
                   />
                   <button
@@ -648,9 +674,10 @@ export default function AdminEmployeesClient({
                   </button>
                 </div>
                 <p className="text-[10px] text-zinc-400 mt-1">
-                  يستخدم لتبديل الموظف وتسجيل الدخول السريع في شاشة الكاشير.
+                  يختار الكاشير اسمه في شاشة الدخول ويكتب هذا الرمز. لا يحتاج بريداً إلكترونياً.
                 </p>
               </div>
+              )}
 
               {/* ROLE SELECTION (أدمن أو كاشير فقط) */}
               <div>
@@ -681,11 +708,11 @@ export default function AdminEmployeesClient({
                           <Crown className="w-4 h-4 text-purple-600" />
                           <span className="font-extrabold text-sm text-purple-950">أدمن (ADMIN)</span>
                           <span className="px-2 py-0.5 rounded-full bg-purple-200 text-purple-800 text-[10px] font-black">
-                            صلاحيات كاملة في كل مكان
+                            لوحة الإدارة فقط
                           </span>
                         </div>
                         <p className="text-[11px] text-zinc-600 mt-1 leading-relaxed">
-                          له صلاحية كاملة في كل مكان: لوحة الإدارة، شاشة الكاشير، المنتجات، التقارير، الفواتير، الجرد الفعلي، إدارة الموظفين، وإعدادات النظام.
+                          يدخل لوحة الإدارة فقط بالبريد الإلكتروني وكلمة المرور: المنتجات، التقارير، الفواتير، الجرد، الموظفين والإعدادات. لا يدخل شاشة الكاشير.
                         </p>
                       </div>
                     </label>
@@ -717,7 +744,7 @@ export default function AdminEmployeesClient({
                           </span>
                         </div>
                         <p className="text-[11px] text-zinc-600 mt-1 leading-relaxed">
-                          صلاحية محصورة في الكاش ونقطة البيع POS والورديات فقط، وليس له أي صلاحية على صفحات أو لوحة الإدارة.
+                          يدخل شاشة الكاشير فقط باسمه ورمز PIN، دون بريد إلكتروني. ليس له أي صلاحية على لوحة الإدارة.
                         </p>
                       </div>
                     </label>

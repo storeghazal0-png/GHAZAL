@@ -129,11 +129,11 @@ export default function POSLoginPage() {
                 className="w-full p-3 bg-zinc-800 border-2 border-zinc-700 focus:border-[#E6007E] rounded-2xl text-sm font-bold text-white focus:outline-hidden transition"
               >
                 {employees.length === 0 ? (
-                  <option value="">جاري تحميل الموظفين...</option>
+                  <option value="">لا يوجد حساب كاشير — أضِفه من لوحة الإدارة</option>
                 ) : (
                   employees.map((emp) => (
                     <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.roleName === 'Admin' ? 'مدير' : 'كاشير'})
+                      {emp.name}
                     </option>
                   ))
                 )}
@@ -146,7 +146,6 @@ export default function POSLoginPage() {
                   <Lock className="w-3.5 h-3.5 text-[#E6007E]" />
                   <span>رمز الـ PIN أو كلمة المرور:</span>
                 </span>
-                <span className="text-[10px] text-zinc-400">الافتراضي: 1234</span>
               </label>
               <div className="relative">
                 <input

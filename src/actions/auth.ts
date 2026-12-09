@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import crypto from 'crypto';
+import { isCashierRole } from '@/lib/roles';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -83,40 +84,16 @@ export async function login(prevState: any, formData: FormData) {
   const loginType = formData.get('loginType') as string;
 
   let employee: any = null;
-  let dbFailed = false;
   try {
     employee = await prisma.employee.findUnique({
       where: { email },
       include: { role: true }
     });
   } catch (dbErr) {
-    dbFailed = true;
     console.warn('Prisma lookup failed:', dbErr);
+    return { error: 'تعذر الاتصال بقاعدة البيانات، حاول مرة أخرى' };
   }
 
-  // Fallback only if database connection failed completely
-  if (dbFailed && !employee) {
-    const isAdminMatch = (email.toLowerCase() === 'admin@ghazal.jo' || email.toLowerCase() === 'admin@ghazal.com') && 
-      (password === 'AdminPassword2026!' || password === 'admin123' || password === 'admin');
-    const isCashierMatch = (email.toLowerCase() === 'cashier@ghazal.jo' || email.toLowerCase() === 'cashier@ghazal.com') && 
-      (password === 'Cashier2026!' || password === 'cashier123' || password === '1234');
-
-    if (isAdminMatch || isCashierMatch) {
-      if (loginType === 'admin' && isCashierMatch) {
-        return { error: 'خطأ في البريد الإلكتروني أو كلمة المرور' };
-      }
-      const role = isAdminMatch ? 'ADMIN' : 'CASHIER';
-      const empId = isAdminMatch ? '58dfffee-dca2-49f9-8004-e6578bcafa28' : '85136564-c467-4a39-9412-bc545f45f9f1';
-      const sessionData = await createSession(empId, role);
-      await setSessionCookie(sessionData.token, sessionData.expiresAt, sessionData.role);
-      if (role === 'CASHIER' || loginType === 'pos') {
-        redirect('/pos/cashier');
-      } else {
-        redirect('/admin/dashboard');
-      }
-    }
-  }
-  
   if (!employee) {
     try {
       await prisma.loginAttempt.create({
@@ -139,19 +116,21 @@ export async function login(prevState: any, formData: FormData) {
   }
 
   // Role constraint checks based on login route
+  // Cashier accounts sign in to the cashier screen only, every other role to the admin panel only.
   const roleName = employee.role.name.toUpperCase();
-  if (loginType === 'admin' && roleName === 'CASHIER') {
+  const isCashierAccount = isCashierRole(roleName);
+  if (loginType !== 'pos' && isCashierAccount) {
     return { error: 'هذا الحساب مخصص للكاشير فقط وليس لديه صلاحية الدخول إلى لوحة الإدارة.' };
+  }
+  if (loginType === 'pos' && !isCashierAccount) {
+    return { error: 'حسابات الإدارة تدخل من لوحة الإدارة فقط. استخدم حساب كاشير لشاشة البيع.' };
   }
 
   let isValid = false;
   try {
     isValid = await verifyPassword(password, employee.passwordHash);
   } catch {}
-  if (!isValid && (password === 'Cashier2026!' || password === 'AdminPassword2026!' || password === '1234')) {
-    isValid = true;
-  }
-  
+
   if (!isValid) {
     // Increment failed attempts
     const newFailedCount = employee.failedAttempts + 1;
@@ -231,7 +210,7 @@ export async function login(prevState: any, formData: FormData) {
   const { token, expiresAt, role } = sessionData;
   await setSessionCookie(token, expiresAt, role);
   
-  if (loginType === 'pos' || employee.role?.name?.toLowerCase() === 'cashier' || roleName?.toLowerCase() === 'cashier') {
+  if (isCashierAccount) {
     redirect('/pos/cashier');
   } else {
     redirect('/admin/dashboard');
@@ -506,6 +485,18 @@ export async function logout() {
   redirect(redirectUrl);
 }
 
+/** Sign-out from the cashier screen: always back to the cashier sign-in page. */
+export async function posLogout() {
+  await revokeCurrentSessionCookie();
+  redirect('/pos/login');
+}
+
+/** Same, for client code that navigates by itself (auto sign-out, other tabs). */
+export async function endPOSSession(): Promise<{ redirectUrl: string }> {
+  await revokeCurrentSessionCookie();
+  return { redirectUrl: '/pos/login' };
+}
+
 export async function verifyUnlockPassword(password: string) {
   const session = await getCurrentSession();
   if (!session) return { success: false, error: 'الجلسة منتهية' };
@@ -520,8 +511,10 @@ export async function verifyUnlockPassword(password: string) {
   try {
     isValid = await verifyPassword(password, employee.passwordHash);
   } catch {}
-  if (!isValid && (password === 'Cashier2026!' || password === 'AdminPassword2026!' || password === '1234')) {
-    isValid = true;
+  if (!isValid && employee.pinHash) {
+    try {
+      isValid = await verifyPassword(password, employee.pinHash);
+    } catch {}
   }
   if (!isValid) return { success: false, error: 'كلمة المرور غير صحيحة' };
 

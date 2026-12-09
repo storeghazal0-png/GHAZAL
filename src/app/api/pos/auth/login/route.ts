@@ -4,6 +4,7 @@ import { createSession, setSessionCookie, verifyPassword } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import * as argon2 from 'argon2';
 import { z } from 'zod';
+import { isCashierRole } from '@/lib/roles';
 
 const loginInputSchema = z.object({
   email: z.string().email().optional(),
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
       let candidates: any[] = [];
       try {
         candidates = await prisma.employee.findMany({
-          where: { isActive: true },
+          where: { isActive: true, role: { name: { equals: 'CASHIER', mode: 'insensitive' } } },
           include: { role: true }
         });
       } catch {}
@@ -62,17 +63,6 @@ export async function POST(req: NextRequest) {
             }
           } catch {}
         }
-      }
-
-      // Resilient fallback check for standard cashier / admin
-      if (!authenticatedEmployee && (cleanPin === '1234' || cleanPin === '0000')) {
-        authenticatedEmployee = {
-          id: 'emp-cashier-ghazal-01',
-          name: 'كاشير غزل (عين الباشا)',
-          email: 'cashier@ghazal.jo',
-          role: { id: 'role-cashier', name: 'CASHIER' },
-          isActive: true
-        };
       }
     } 
     // B. Authenticate by Email & Password
@@ -89,29 +79,6 @@ export async function POST(req: NextRequest) {
           }
         }
       } catch {}
-
-      // Resilient fallback match
-      if (!authenticatedEmployee) {
-        const isCashierMatch = (cleanEmail === 'cashier@ghazal.jo') && (password === 'Cashier2026!' || password === '1234');
-        const isAdminMatch = (cleanEmail === 'admin@ghazal.jo') && (password === 'AdminPassword2026!');
-        if (isCashierMatch) {
-          authenticatedEmployee = {
-            id: 'emp-cashier-ghazal-01',
-            name: 'كاشير غزل (عين الباشا)',
-            email: 'cashier@ghazal.jo',
-            role: { id: 'role-cashier', name: 'CASHIER' },
-            isActive: true
-          };
-        } else if (isAdminMatch) {
-          authenticatedEmployee = {
-            id: 'emp-admin-ghazal-01',
-            name: 'مدير النظام (غزل)',
-            email: 'admin@ghazal.jo',
-            role: { id: 'role-admin', name: 'ADMIN' },
-            isActive: true
-          };
-        }
-      }
     }
 
     if (!authenticatedEmployee) {
@@ -128,7 +95,15 @@ export async function POST(req: NextRequest) {
       }, { status: 403 });
     }
 
-    const roleName = authenticatedEmployee.role?.name?.toUpperCase() === 'ADMIN' ? 'ADMIN' : 'CASHIER';
+    // The cashier screen accepts cashier accounts only; admins use the admin panel.
+    if (!isCashierRole(authenticatedEmployee.role?.name)) {
+      return NextResponse.json({
+        success: false,
+        error: 'حسابات الإدارة تدخل من لوحة الإدارة فقط. استخدم حساب كاشير لشاشة البيع.'
+      }, { status: 403 });
+    }
+
+    const roleName = 'CASHIER';
     const sessionData = await createSession(authenticatedEmployee.id, roleName);
     await setSessionCookie(sessionData.token, sessionData.expiresAt, roleName);
 

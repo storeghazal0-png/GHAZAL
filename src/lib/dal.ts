@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { getCurrentSession, getOrCreateResilientCashierSession } from './auth';
 import { redirect } from 'next/navigation';
 import { prisma } from './db';
+import { isCashierRole } from './roles';
 import 'server-only';
 
 export async function checkSessionAuth() {
@@ -29,8 +30,10 @@ export async function requirePOSAuth() {
   if (!session) {
     redirect('/pos/login');
   }
-  // Both ADMIN and CASHIER are allowed in POS:
-  // Admin has permission everywhere, Cashier has permission on POS
+  // The cashier screen is for cashier accounts only; admins work from the admin panel.
+  if (!isCashierRole(session.employee?.role?.name)) {
+    redirect('/admin/dashboard');
+  }
   return session;
 }
 

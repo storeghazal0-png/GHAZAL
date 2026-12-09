@@ -1,7 +1,7 @@
 import React from 'react';
 import { requirePOSAuth, getEmployeePermissions } from '@/lib/dal';
 import Link from 'next/link';
-import { logout } from '@/actions/auth';
+import { posLogout } from '@/actions/auth';
 import { ShoppingBag, ArrowDownLeft, DollarSign, BarChart3, Layers, Truck, LogOut } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +42,7 @@ export default async function Layout({
             <p className="text-[10px] text-zinc-400">{session.employee.role.name}</p>
           </div>
 
-          <form action={logout}>
+          <form action={posLogout}>
             <button
               type="submit"
               className="flex items-center gap-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white px-3 py-1.5 rounded-md font-bold text-xs transition-colors border border-zinc-700"
