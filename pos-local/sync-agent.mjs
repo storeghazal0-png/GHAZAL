@@ -195,7 +195,14 @@ async function fetchRows(client, t, buckets, withData) {
   return rows;
 }
 
-function upsertSql(t, rowCount) {
+// Local-only guard: true while the row has a change that is not pushed yet. A sale
+// can be written between the moment pull reads the outbox and the moment it
+// writes; re-checking here keeps pull from overwriting or removing it.
+const notPendingLocally = (t, alias) => `NOT EXISTS (SELECT 1 FROM ghazal_sync.outbox o
+  WHERE o.tbl = '${t.name.replace(/'/g, "''")}'
+    AND o.pk = jsonb_build_object(${t.pk.map((c) => `'${c.replace(/'/g, "''")}', to_jsonb(${alias}.${q(c)})`).join(', ')}))`;
+
+function upsertSql(t, rowCount, { guardLocal = false } = {}) {
   const cols = t.columns;
   const values = [];
   for (let r = 0; r < rowCount; r++) {
@@ -203,14 +210,14 @@ function upsertSql(t, rowCount) {
   }
   const nonPk = cols.filter((c) => !t.pk.includes(c));
   const conflict = nonPk.length
-    ? `DO UPDATE SET ${nonPk.map((c) => `${q(c)} = EXCLUDED.${q(c)}`).join(', ')}`
+    ? `DO UPDATE SET ${nonPk.map((c) => `${q(c)} = EXCLUDED.${q(c)}`).join(', ')}${guardLocal ? ` WHERE ${notPendingLocally(t, 't')}` : ''}`
     : 'DO NOTHING';
-  return `INSERT INTO ${q(t.name)} (${cols.map(q).join(', ')}) VALUES ${values.join(', ')}
+  return `INSERT INTO ${q(t.name)} AS t (${cols.map(q).join(', ')}) VALUES ${values.join(', ')}
           ON CONFLICT (${t.pk.map(q).join(', ')}) ${conflict}`;
 }
 
-function deleteSql(t) {
-  return `DELETE FROM ${q(t.name)} WHERE ${t.pk.map((c, i) => `${q(c)}::text = $${i + 1}`).join(' AND ')}`;
+function deleteSql(t, { guardLocal = false } = {}) {
+  return `DELETE FROM ${q(t.name)} AS t WHERE ${t.pk.map((c, i) => `t.${q(c)}::text = $${i + 1}`).join(' AND ')}${guardLocal ? ` AND ${notPendingLocally(t, 't')}` : ''}`;
 }
 
 // ---------------------------------------------------------------- push
@@ -301,12 +308,12 @@ async function pull(local, cloud, plan) {
     try {
       // replica role: skip FK checks and the capture triggers for mirrored rows
       await local.query(`SET LOCAL session_replication_role = replica`);
-      for (const r of toDelete) await local.query(deleteSql(t), t.pk.map((c) => r[c]));
+      for (const r of toDelete) await local.query(deleteSql(t, { guardLocal: true }), t.pk.map((c) => r[c]));
       // Postgres allows 65535 bind parameters per statement.
       const chunk = Math.max(1, Math.min(200, Math.floor(60000 / Math.max(1, t.columns.length))));
       for (let i = 0; i < toUpsert.length; i += chunk) {
         const slice = toUpsert.slice(i, i + chunk);
-        await local.query(upsertSql(t, slice.length), slice.flatMap((r) => t.columns.map((c) => r[c])));
+        await local.query(upsertSql(t, slice.length, { guardLocal: true }), slice.flatMap((r) => t.columns.map((c) => r[c])));
       }
       await local.query('COMMIT');
       upserted += toUpsert.length;
@@ -404,4 +411,8 @@ async function main() {
   await Promise.allSettled([local?.end(), cloud?.end()]);
 }
 
-main().catch((err) => { console.error(err); process.exit(1); });
+// Tests import the helpers without starting the sync loop.
+export { buildPlan, ensureTriggers, pull, push, upsertSql, deleteSql };
+if (process.env.GHAZAL_SYNC_NO_MAIN !== '1') {
+  main().catch((err) => { console.error(err); process.exit(1); });
+}

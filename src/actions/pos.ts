@@ -1871,6 +1871,7 @@ export async function settleCustomerCreditDebt(data: {
   settlementMethod: 'CASH' | 'CARD' | 'WALLET';
   notes?: string;
 }): Promise<{ success: boolean; error?: string; amountSettledFils?: number; newRemainingDebtFils?: number; message?: string }> {
+  await requirePermission('pos:settle_debt');
   const { customerIdentifier, amountFils, settlementMethod, notes } = data;
 
   if (!amountFils || amountFils <= 0) {
@@ -2438,6 +2439,8 @@ export async function getLivePOSCatalog(): Promise<{
   products: any[];
   timestamp: string;
 }> {
+  // Includes cost prices: signed-in staff only.
+  await requirePermission('pos:access');
   const now = Date.now();
 
   try {

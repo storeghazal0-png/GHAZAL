@@ -1612,7 +1612,16 @@ export function POSCashierWorkspace({
           costPriceFils: costFils,
           compareAtFils,
           category: newPosCategory
-        }).catch(err => console.warn('quickUpdatePOSProduct sync note:', err));
+        })
+          .then((res: any) => {
+            if (res && res.success === false) throw new Error(res.error || 'not saved');
+          })
+          .catch(err => {
+            // Product edits need an admin account (admin panel). Say so and drop the local-only change.
+            console.warn('quickUpdatePOSProduct sync note:', err);
+            showToast('⚠️ لم يُحفظ التعديل على الموقع: تعديل المنتجات وأسعارها من لوحة الإدارة فقط');
+            refreshCatalogFromAdmin(true);
+          });
       }
 
       setIsAddPosModalOpen(false);
