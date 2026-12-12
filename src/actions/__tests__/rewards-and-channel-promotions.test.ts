@@ -198,6 +198,40 @@ describe('Rewards & Channel-Specific Promotions (Storefront & POS)', () => {
     expect(discountedPOS[1].variants[0].price).toBe(15000);
   });
 
+  it('saves a fractional percentage and applies it unrounded on the storefront and the POS', async () => {
+    const res = await createOrUpdateRewardRuleAction({
+      title: 'خصم الثلث',
+      channel: 'BOTH',
+      rewardType: 'PERCENTAGE_DISCOUNT',
+      targetScope: 'SPECIFIC_PRODUCTS',
+      targetProductIds: ['prod-1'],
+      discountValue: 33.333,
+      minSpendFils: 0,
+      isActive: true,
+    } as any);
+    expect(res.success).toBe(true);
+    expect(res.rules.find((r: any) => r.title === 'خصم الثلث')?.discountValue).toBe(33.333);
+
+    // Cold start: read back from the database only
+    (globalThis as any).__ghazal_resilient_promotions = undefined;
+    (globalThis as any).__ghazal_reward_rules = undefined;
+    const [storefront] = await loadActivePromotions('STOREFRONT');
+    const pos = await loadActivePromotions('POS');
+
+    // 10.000 JOD - 33.333% = 6.667 JOD (a rounded 33% would give 6.700)
+    expect(applyPromotionToPrice(10000, storefront)).toEqual({
+      discountedPrice: 6667,
+      discountAmount: 3333,
+      discountPercent: 33,
+    });
+    const [posProduct] = applyPromotionsToPOSProducts(
+      [{ id: 'prod-1', sku: 'SKU-1', variants: [{ id: 'v1', price: 10000 }] }],
+      pos
+    );
+    expect(posProduct.variants[0].price).toBe(6667);
+    expect(applyPromotionToPrice(8750, { ...storefront, discountValue: 12.5 }).discountedPrice).toBe(7656);
+  });
+
   it('enforces product-specific scope and zero minSpend for PERCENTAGE_DISCOUNT rules, syncs POS/Storefront, and avoids double-discounting in cart evaluation', async () => {
     const todayStr = new Date().toISOString().split('T')[0];
 

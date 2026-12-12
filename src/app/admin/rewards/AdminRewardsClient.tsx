@@ -326,7 +326,7 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
         errs.targetProducts = 'يرجى اختيار أو مسح باركود منتج واحد على الأقل لتطبيق الخصم عليه.';
       }
       const pct = parseFloat(formDiscountValue);
-      if (isNaN(pct) || pct <= 0 || pct > 100) {
+      if (isNaN(pct) || pct < 1 || pct > 100) {
         errs.discountValue = 'نسبة الخصم يجب أن تكون بين 1% و 100%.';
       }
     }
@@ -1927,13 +1927,14 @@ export default function AdminRewardsClient({ initialTabParam, initialData, avail
                       </label>
                       <input
                         type="number"
-                        step="1"
+                        inputMode="decimal"
+                        step="0.001"
                         min="1"
                         max="100"
                         required
                         value={formDiscountValue}
                         onChange={(e) => setFormDiscountValue(e.target.value)}
-                        placeholder="15"
+                        placeholder="مثال: 15 أو 33.333"
                         className={`w-full border rounded-xl px-3 py-2 text-sm font-bold outline-none bg-white font-mono ${
                           errors.discountValue ? 'border-red-400 bg-red-50/20' : 'border-zinc-300'
                         }`}

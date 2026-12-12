@@ -216,7 +216,8 @@ export function applyPromotionToPrice(
   let discountAmount = 0;
 
   if (promo.discountType === 'PERCENTAGE') {
-    const rawPct = Math.min(99, Math.max(1, Math.round(promo.discountValue)));
+    // Fractional percentages (e.g. 33.333) are applied as entered; only the fils amount is rounded.
+    const rawPct = Math.min(99, Math.max(1, Number(promo.discountValue) || 0));
     discountAmount = Math.round(basePriceFils * (rawPct / 100));
     if (promo.maxDiscountFils && promo.maxDiscountFils > 0) {
       discountAmount = Math.min(discountAmount, promo.maxDiscountFils);
