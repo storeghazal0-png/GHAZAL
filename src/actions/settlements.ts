@@ -5,6 +5,7 @@ import { requireAdmin, requirePermission } from '@/lib/dal';
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { formatJordanDateTime } from '@/lib/date';
+import { normalizeOperatingExpenses } from '@/lib/operating-expenses';
 import { remainingLines, saleCashFlow, saleProfitLines, summarizeSale } from '@/lib/sale-accounting';
 import { getDemoOrderById } from '@/lib/orders-catalog';
 import {
@@ -372,7 +373,7 @@ async function getOperatingExpensesFromDb(): Promise<OperatingExpense[]> {
     const s = await prisma.siteSettings.findUnique({ where: { key: 'ghazal_operating_expenses' } });
     if (s?.value) {
       const parsed = JSON.parse(s.value);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) return normalizeOperatingExpenses<OperatingExpense>(parsed);
     }
   } catch (err) {
     console.warn('Error loading operating expenses from DB:', err);

@@ -225,7 +225,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
         const timeA = new Date(a.date).getTime();
         const timeB = new Date(b.date).getTime();
         if (!isNaN(timeA) && !isNaN(timeB)) return timeB - timeA;
-        return b.date.localeCompare(a.date);
+        return String(b.date || '').localeCompare(String(a.date || ''));
       })
       .filter((sale) => {
         // Exclude storefront / online sales - only counter/POS cash sales belong here
@@ -299,7 +299,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
         const timeA = new Date(a.date).getTime();
         const timeB = new Date(b.date).getTime();
         if (!isNaN(timeA) && !isNaN(timeB)) return timeB - timeA;
-        return b.date.localeCompare(a.date);
+        return String(b.date || '').localeCompare(String(a.date || ''));
       })
       .filter((ord) => {
         if (storeFilterStatus !== 'ALL') {
@@ -554,7 +554,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
 
   const filteredCashExpenses = useMemo(() => {
     return [...data.cashExpenses]
-      .sort((a, b) => b.date.localeCompare(a.date))
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
       .filter((exp) => {
         if (expenseFilterCategory !== 'ALL' && exp.category !== expenseFilterCategory) return false;
         if (expenseFilterRecordedBy !== 'ALL' && exp.recordedBy !== expenseFilterRecordedBy) return false;

@@ -3,6 +3,7 @@
 import { prisma } from '@/lib/db';
 import { requirePermission } from '@/lib/dal';
 import { revalidatePath } from 'next/cache';
+import { normalizeOperatingExpenses } from '@/lib/operating-expenses';
 
 // ====================================================================
 // RESILIENT FINANCE REGISTRY (سندات القبض، سندات الدفع، والمصاريف)
@@ -78,12 +79,12 @@ async function getExpensesFromDb(): Promise<OperatingExpense[]> {
     const s = await prisma.siteSettings.findUnique({ where: { key: 'ghazal_operating_expenses' } });
     if (s?.value) {
       const parsed = JSON.parse(s.value);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) return normalizeOperatingExpenses<OperatingExpense>(parsed);
     }
   } catch (err) {
     console.warn('Error loading operating expenses from DB:', err);
   }
-  return resilientExpenses;
+  return normalizeOperatingExpenses<OperatingExpense>(resilientExpenses);
 }
 
 async function saveExpensesToDb(expenses: OperatingExpense[]): Promise<void> {
