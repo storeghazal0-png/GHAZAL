@@ -18,6 +18,7 @@ import { loadActivePromotions } from '@/lib/promotions-server';
 import { getLastAccountingResetAt } from '@/lib/accounting-reset';
 import { outstandingDebt, paidUnitPrice, planReturn, remainingLines, splitRefund, summarizeSale } from '@/lib/sale-accounting';
 import { getDeletedSaleKeys, purgeSaleFromMemory } from '@/lib/sale-deletion';
+import { getCacheVersion, incrementCacheVersion } from '@/lib/cache-invalidation';
 
 // Global mutex map to serialize concurrent checkout execution per product variant
 const checkoutMutexes = new Map<string, Promise<void>>();
@@ -2428,6 +2429,7 @@ export async function getPOSSalesHistory(filters?: {
 
 let livePOSCatalogRawCached: any[] | null = null;
 let livePOSCatalogExpiresAt = 0;
+let livePOSCatalogVersion = 0;
 
 export async function invalidateLivePOSCatalog() {
   livePOSCatalogRawCached = null;
@@ -2445,7 +2447,9 @@ export async function getLivePOSCatalog(): Promise<{
 
   try {
     let combinedRaw: any[] = [];
-    if (livePOSCatalogRawCached && livePOSCatalogExpiresAt > now) {
+    // A product edit on another server instance must not be answered from this cache.
+    const version = await getCacheVersion('pos_catalog').catch(() => 0);
+    if (livePOSCatalogRawCached && livePOSCatalogExpiresAt > now && livePOSCatalogVersion === version) {
       combinedRaw = livePOSCatalogRawCached;
     } else {
       let products: any[] = [];
@@ -2528,6 +2532,7 @@ export async function getLivePOSCatalog(): Promise<{
         ...catalogPOSProducts.filter(cp => !existingIds.has(cp.id))
       ];
       livePOSCatalogRawCached = combinedRaw;
+      livePOSCatalogVersion = version;
       livePOSCatalogExpiresAt = now + 30_000;
     }
 
@@ -2606,6 +2611,8 @@ export async function quickUpdatePOSProduct(
         });
       } catch (e) {}
     }
+
+    await incrementCacheVersion('pos_catalog').catch(() => {});
 
     // 2. Update in in-memory COSMETICS_CATALOG
     const demo = COSMETICS_CATALOG.find(p => 

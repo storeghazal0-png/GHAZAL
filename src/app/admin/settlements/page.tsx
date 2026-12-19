@@ -3,11 +3,8 @@ import { requireAuth } from '@/lib/dal';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import AdminSettlementsClient from './AdminSettlementsClient';
 import { getSettlementsDashboardData } from '@/actions/settlements';
-import { getPOSSalesHistory } from '@/actions/pos';
-import { getAllOperatingExpenses, getAllFinancialVouchers } from '@/actions/finance';
-import { getProductSalesAnalytics } from '@/actions/product-reports';
+import { getSettlementsReportData } from '@/actions/settlements-reports';
 import { getPrintingSettings } from '@/actions/admin-pos';
-import { getProfitData } from '@/actions/admin-accounting';
 
 export default async function AdminSettlementsPage({
   searchParams
@@ -22,23 +19,11 @@ export default async function AdminSettlementsPage({
   // Costs, profit and invoice deletion are admin-only.
   const isAdmin = ['ADMIN', 'SUPER ADMIN'].includes((session.employee?.role?.name || '').toUpperCase());
 
-  const [initialData, posHistoryRes, expenses, vouchers, productAnalytics, printingSettings, profitData] = await Promise.all([
+  // The profit and reports tabs load their data when opened (getSettlementsReportData).
+  const [initialData, printingSettings] = await Promise.all([
     getSettlementsDashboardData(channel),
-    getPOSSalesHistory().catch(() => ({ sales: [] })),
-    getAllOperatingExpenses().catch(() => []),
-    getAllFinancialVouchers().catch(() => []),
-    getProductSalesAnalytics().catch(() => undefined),
-    getPrintingSettings().catch(() => undefined),
-    isAdmin ? getProfitData() : Promise.resolve(undefined)
+    getPrintingSettings().catch(() => undefined)
   ]);
-
-  const reportsData = {
-    sales: posHistoryRes?.sales || [],
-    expenses: expenses || [],
-    vouchers: vouchers || [],
-    productAnalytics,
-    profitRecords: profitData?.records
-  };
 
   return (
     <div className="flex flex-col md:flex-row min-h-screen bg-[#FBFBFC]" dir="rtl">
@@ -52,9 +37,8 @@ export default async function AdminSettlementsPage({
           initialData={initialData}
           currentUserRole={session?.employee?.role?.name || 'ADMIN'}
           initialQueryParam={initialQuery}
-          reportsData={reportsData}
           printingSettings={printingSettings}
-          profitData={profitData}
+          loadReports={getSettlementsReportData}
           isAdmin={isAdmin}
         />
       </main>

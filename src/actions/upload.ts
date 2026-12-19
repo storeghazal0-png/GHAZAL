@@ -2,16 +2,7 @@
 
 import { requirePermission, requireAuth } from '@/lib/dal';
 import { createClient } from '@supabase/supabase-js';
-
-// Dynamic safe loader for sharp to avoid missing libvips shared library errors in serverless runtimes
-async function getSharp() {
-  try {
-    const mod = await import('sharp');
-    return mod.default || mod;
-  } catch {
-    return null;
-  }
-}
+import { convertImageToWebp, isImageUpload, ImageConversionError, IMAGE_CACHE_SECONDS, IMAGE_EXTENSIONS } from '@/lib/image-upload';
 
 const BUCKET = 'product-uploads';
 
@@ -43,7 +34,8 @@ export async function generateUploadUrl(filename: string): Promise<{ success: bo
       ext = filename.substring(lastDot).toLowerCase();
     }
 
-    const allowedExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.webm', '.ogg'];
+    // A signed URL uploads straight from the browser, skipping WebP conversion: videos only.
+    const allowedExts = ['.mp4', '.webm', '.ogg'];
     if (!allowedExts.includes(ext)) {
       return { success: false, error: 'صيغة الملف غير مدعومة' };
     }
@@ -89,32 +81,22 @@ export async function uploadMedia(formData: FormData): Promise<{ success: boolea
 
     const lastDot = file.name.lastIndexOf('.');
     const ext = lastDot !== -1 ? file.name.substring(lastDot).toLowerCase() : '';
-    const allowedExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tiff', '.mp4', '.webm', '.ogg'];
+    const allowedExts = [...IMAGE_EXTENSIONS, '.mp4', '.webm', '.ogg'];
     if (!allowedExts.includes(ext)) {
       return { success: false, error: 'صيغة الملف غير مدعومة' };
     }
 
     const rawBuffer = Buffer.from(await file.arrayBuffer());
-    const isImage = file.type.startsWith('image/') || ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tiff'].includes(ext);
-
-    let finalBuffer = rawBuffer;
+    let finalBuffer: Buffer = rawBuffer;
     let finalExt = ext;
     let finalContentType = file.type || 'application/octet-stream';
 
-    // Convert to WebP for optimal size (skip GIF to preserve animation)
-    if (isImage && ext !== '.gif') {
-      try {
-        const sharpInstance = await getSharp();
-        if (sharpInstance) {
-          finalBuffer = await sharpInstance(rawBuffer)
-            .webp({ quality: 82, effort: 4 })
-            .toBuffer();
-          finalExt = '.webp';
-          finalContentType = 'image/webp';
-        }
-      } catch (sharpError) {
-        console.warn('Sharp WebP conversion skipped, using original:', sharpError);
-      }
+    // Every image is stored as WebP; if conversion fails nothing is uploaded.
+    if (isImageUpload(file.type, ext)) {
+      const converted = await convertImageToWebp(rawBuffer);
+      finalBuffer = converted.buffer;
+      finalExt = converted.extension;
+      finalContentType = converted.contentType;
     }
 
     const filename = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}${finalExt}`;
@@ -126,7 +108,7 @@ export async function uploadMedia(formData: FormData): Promise<{ success: boolea
       .upload(filename, finalBuffer, {
         contentType: finalContentType,
         upsert: false,
-        cacheControl: '31536000',
+        cacheControl: IMAGE_CACHE_SECONDS,
       });
 
     if (uploadError) {

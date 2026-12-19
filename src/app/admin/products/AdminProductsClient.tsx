@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useTransition } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { filsToDisplay } from '@/lib/money';
 import { Search, Plus, Sparkles, Tag, Trash2, Edit3, Globe, ShoppingBag, Eye, EyeOff, Loader2, Layers, CheckCircle2, ScanLine, Camera, ArrowRight } from 'lucide-react';
 import { deleteProduct, toggleProductStoreVisibility, toggleProductPOSVisibility, toggleProductVariantVisibilityAction, updateProductChannelAction, findProductByBarcodeOrSkuAction } from '@/actions/products';
 import { CameraBarcodeScannerModal } from '@/components/CameraBarcodeScannerModal';
+import type { AdminProductsFilters } from '@/lib/admin-products-query';
 
 function getVariantOptionLabel(v: any, variantType?: string | null): string {
   const normalizedSize = String(v.size || '').trim().toLowerCase();
@@ -36,16 +37,21 @@ export function AdminProductsClient({
   globalPrices, 
   adminId, 
   categories,
-  initialChannelParam = 'all'
+  filters,
+  totalFiltered,
+  counts,
+  pageSize
 }: { 
   products: any[], 
   globalPrices: any, 
   adminId: string, 
   categories: any[],
-  initialChannelParam?: string
+  filters: AdminProductsFilters,
+  totalFiltered: number,
+  counts: { all: number, online: number, pos: number, shared: number },
+  pageSize: number
 }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
 
   const [productList, setProductList] = useState<any[]>(products);
 
@@ -53,37 +59,51 @@ export function AdminProductsClient({
     setProductList(products);
   }, [products]);
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(filters.q);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
+  const [isNavigating, startNavigation] = useTransition();
+  const sentSearch = useRef(filters.q);
 
-  // Parse active channel tab from URL search parameter (e.g. ?channel=all / online / pos / shared)
-  const currentUrlChannel = (searchParams?.get('channel') || initialChannelParam || 'all').toLowerCase();
-  const [activeChannelTab, setActiveChannelTab] = useState<'ALL' | 'ONLINE' | 'POS' | 'SHARED'>(() => {
-    if (currentUrlChannel === 'online') return 'ONLINE';
-    if (currentUrlChannel === 'pos') return 'POS';
-    if (currentUrlChannel === 'shared') return 'SHARED';
-    return 'ALL';
-  });
+  const activeChannelTab = filters.channel.toUpperCase() as 'ALL' | 'ONLINE' | 'POS' | 'SHARED';
+  const selectedCategoryId = filters.category;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
 
-  // Sync state if URL changes externally
-  useEffect(() => {
-    const param = (searchParams?.get('channel') || 'all').toLowerCase();
-    if (param === 'online') setActiveChannelTab('ONLINE');
-    else if (param === 'pos') setActiveChannelTab('POS');
-    else if (param === 'shared') setActiveChannelTab('SHARED');
-    else setActiveChannelTab('ALL');
-  }, [searchParams]);
-
-  // Category filter state
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(() => {
-    return searchParams?.get('category') || '';
-  });
+  // Filtering and paging happen on the server; the URL holds the current view.
+  const navigate = useCallback((changes: Record<string, string>) => {
+    const params = new URLSearchParams(window.location.search);
+    if (!('page' in changes)) params.delete('page');
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    const query = params.toString();
+    startNavigation(() => {
+      router.replace(query ? `/admin/products?${query}` : '/admin/products', { scroll: false });
+    });
+  }, [router]);
 
   useEffect(() => {
-    const cat = searchParams?.get('category') || '';
-    setSelectedCategoryId(cat);
-  }, [searchParams]);
+    const q = search.trim();
+    if (q === sentSearch.current) return;
+    const timer = setTimeout(() => {
+      sentSearch.current = q;
+      navigate({ q });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [search, navigate]);
+
+  // Keep the box in step when the URL changes from outside (sidebar links, back button).
+  useEffect(() => {
+    if (filters.q !== sentSearch.current) {
+      sentSearch.current = filters.q;
+      setSearch(filters.q);
+    }
+  }, [filters.q]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [filters.channel, filters.category, filters.q, filters.page]);
 
   // Barcode Scanner Modal State for Phone / Camera
   const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState(false);
@@ -91,76 +111,9 @@ export function AdminProductsClient({
   const [scannerNotification, setScannerNotification] = useState<string | null>(null);
   const [redirectFallbackUrl, setRedirectFallbackUrl] = useState<string | null>(null);
 
-  // Pagination: Load 30 products at a time with "عرض المزيد"
-  const PAGE_SIZE = 30;
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-
-  // Reset pagination on search, channel tab, or category change
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [search, activeChannelTab, selectedCategoryId]);
-
-  // Exact Channel product counts
-  const totalCount = productList.length;
-  const onlineCount = useMemo(() => 
-    productList.filter(p => p.channel === 'ONLINE').length,
-    [productList]
-  );
-  const posCount = useMemo(() => 
-    productList.filter(p => p.channel === 'POS' || (!p.channel && !p.isVisible)).length,
-    [productList]
-  );
-  const sharedCount = useMemo(() => 
-    productList.filter(p => p.channel === 'SHARED').length,
-    [productList]
-  );
-
-  // Switch tab and update URL query parameter (?channel=...)
   const handleTabChange = (tab: 'ALL' | 'ONLINE' | 'POS' | 'SHARED') => {
-    setActiveChannelTab(tab);
-    const paramVal = tab === 'ALL' ? 'all' : tab.toLowerCase();
-    const url = new URL(window.location.href);
-    url.searchParams.set('channel', paramVal);
-    window.history.pushState({}, '', url.toString());
+    navigate({ channel: tab.toLowerCase() });
   };
-
-  // Filter products by search and channel
-  const filteredProducts = useMemo(() => {
-    let list = productList;
-    if (activeChannelTab === 'ONLINE') {
-      list = list.filter(p => p.channel === 'ONLINE');
-    } else if (activeChannelTab === 'POS') {
-      list = list.filter(p => p.channel === 'POS' || (!p.channel && !p.isVisible));
-    } else if (activeChannelTab === 'SHARED') {
-      list = list.filter(p => p.channel === 'SHARED');
-    }
-
-    if (selectedCategoryId) {
-      list = list.filter(p => p.categoryId === selectedCategoryId || p.category?.id === selectedCategoryId || p.category?.slug === selectedCategoryId);
-    }
-
-    if (!search.trim()) return list;
-    const lowerSearch = search.toLowerCase();
-    return list.filter(p => 
-      p.nameAr?.toLowerCase().includes(lowerSearch) || 
-      (p.nameEn && p.nameEn.toLowerCase().includes(lowerSearch)) ||
-      (p.sku && p.sku.toLowerCase().includes(lowerSearch)) ||
-      (p.barcode && p.barcode.toLowerCase().includes(lowerSearch)) ||
-      (p.variants && p.variants.some((v: any) =>
-        v.barcode?.toLowerCase().includes(lowerSearch) ||
-        v.sku?.toLowerCase().includes(lowerSearch) ||
-        v.colorName?.toLowerCase().includes(lowerSearch) ||
-        v.shade?.toLowerCase().includes(lowerSearch)
-      )) ||
-      (p.brand?.name && p.brand.name.toLowerCase().includes(lowerSearch)) ||
-      (p.brand?.nameAr && p.brand.nameAr.toLowerCase().includes(lowerSearch))
-    );
-  }, [productList, search, activeChannelTab, selectedCategoryId]);
-
-  // Slice filtered products to show visibleCount (30 at a time)
-  const displayedProducts = useMemo(() => {
-    return filteredProducts.slice(0, visibleCount);
-  }, [filteredProducts, visibleCount]);
 
   // Handle Barcode Scanned via Camera / Phone
   const handleBarcodeScanned = async (scannedBarcode: string) => {
@@ -171,7 +124,7 @@ export function AdminProductsClient({
     setIsSearchingBarcode(true);
     setScannerNotification(`جارٍ فحص الباركود (${code})...`);
 
-    // 1. Search in local product list
+    // 1. Search the products on this page
     const localMatch = productList.find(p => 
       p.id === code ||
       p.barcode === code || 
@@ -188,7 +141,7 @@ export function AdminProductsClient({
       return;
     }
 
-    // 2. Search database via Server Action (in case not in memory)
+    // 2. Search the whole catalog via Server Action
     try {
       const res = await findProductByBarcodeOrSkuAction(code);
       if (res?.success && res.product?.id) {
@@ -211,10 +164,10 @@ export function AdminProductsClient({
   };
 
   const toggleSelectAll = () => {
-    if (selectedIds.length === filteredProducts.length) {
+    if (selectedIds.length === productList.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(filteredProducts.map(p => p.id));
+      setSelectedIds(productList.map(p => p.id));
     }
   };
 
@@ -341,8 +294,6 @@ export function AdminProductsClient({
           };
         }));
         alert(res.error || 'فشل تحديث حالة الخيار');
-      } else {
-        router.refresh();
       }
     } catch (err: any) {
       setProductList(prev => prev.map(p => {
@@ -393,7 +344,7 @@ export function AdminProductsClient({
             </h1>
           </div>
           <p className="text-zinc-500 mt-1 text-sm">
-            التحكم المباشر بالعرض في المتجر والكاشير، الدرجات، الباركود، والأسعار • عرض {displayedProducts.length} من {filteredProducts.length} منتج (إجمالي النظام: {productList.length})
+            التحكم المباشر بالعرض في المتجر والكاشير، الدرجات، الباركود، والأسعار • عرض {productList.length} من {totalFiltered} منتج (إجمالي النظام: {counts.all})
           </p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto items-stretch sm:items-center flex-wrap">
@@ -412,14 +363,7 @@ export function AdminProductsClient({
           <div className="relative">
             <select
               value={selectedCategoryId}
-              onChange={e => {
-                const val = e.target.value;
-                setSelectedCategoryId(val);
-                const url = new URL(window.location.href);
-                if (val) url.searchParams.set('category', val);
-                else url.searchParams.delete('category');
-                window.history.pushState({}, '', url.toString());
-              }}
+              onChange={e => navigate({ category: e.target.value })}
               className={`border rounded-xl px-3 py-2 text-xs font-bold outline-none cursor-pointer transition ${
                 selectedCategoryId 
                   ? 'border-[#E6007E] bg-pink-50 text-[#E6007E]' 
@@ -441,12 +385,7 @@ export function AdminProductsClient({
           {selectedCategoryId && (
             <button
               type="button"
-              onClick={() => {
-                setSelectedCategoryId('');
-                const url = new URL(window.location.href);
-                url.searchParams.delete('category');
-                window.history.pushState({}, '', url.toString());
-              }}
+              onClick={() => navigate({ category: '' })}
               className="text-xs text-rose-600 hover:underline font-bold px-1"
               title="إلغاء فلترة القسم"
             >
@@ -499,7 +438,7 @@ export function AdminProductsClient({
           <Layers className="w-4 h-4" />
           <span>كافة المنتجات</span>
           <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-zinc-200 text-zinc-800">
-            {totalCount}
+            {counts.all}
           </span>
         </button>
 
@@ -517,7 +456,7 @@ export function AdminProductsClient({
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
             activeChannelTab === 'ONLINE' ? 'bg-blue-700 text-white' : 'bg-blue-100 text-blue-800'
           }`}>
-            {onlineCount} منتج
+            {counts.online} منتج
           </span>
         </button>
 
@@ -535,7 +474,7 @@ export function AdminProductsClient({
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
             activeChannelTab === 'POS' ? 'bg-amber-700 text-white' : 'bg-amber-100 text-amber-800'
           }`}>
-            {posCount} منتج
+            {counts.pos} منتج
           </span>
         </button>
 
@@ -553,7 +492,7 @@ export function AdminProductsClient({
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
             activeChannelTab === 'SHARED' ? 'bg-pink-700 text-white' : 'bg-pink-100 text-[#E6007E]'
           }`}>
-            {sharedCount} منتج
+            {counts.shared} منتج
           </span>
         </button>
       </div>
@@ -587,7 +526,10 @@ export function AdminProductsClient({
         </div>
       )}
 
-      <div className="bg-white rounded-2xl shadow-sm border border-zinc-200/80 overflow-hidden">
+      <div
+        aria-busy={isNavigating}
+        className={`bg-white rounded-2xl shadow-sm border border-zinc-200/80 overflow-hidden transition-opacity ${isNavigating ? 'opacity-60' : ''}`}
+      >
         <div className="overflow-x-auto w-full pb-2">
           <table className="w-full text-right border-collapse min-w-[1050px]">
             <thead className="bg-zinc-50/80 border-b border-zinc-200">
@@ -595,7 +537,7 @@ export function AdminProductsClient({
                 <th className="px-4 py-3.5 w-12 text-center">
                   <input 
                     type="checkbox" 
-                    checked={filteredProducts.length > 0 && selectedIds.length === filteredProducts.length}
+                    checked={productList.length > 0 && selectedIds.length === productList.length}
                     onChange={toggleSelectAll}
                     className="w-4 h-4 text-[#E6007E] rounded border-zinc-300 focus:ring-[#E6007E]"
                   />
@@ -613,7 +555,7 @@ export function AdminProductsClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
-              {displayedProducts.map((product) => {
+              {productList.map((product) => {
                 const mainImage = product.images?.[0];
                 const isSelected = selectedIds.includes(product.id);
                 const isStoreBusy = busyIds[`store_${product.id}`];
@@ -656,7 +598,7 @@ export function AdminProductsClient({
                     <td className="px-4 py-3">
                       <div className="w-12 h-12 rounded-xl border border-zinc-200 bg-white overflow-hidden flex items-center justify-center p-0.5">
                         {mainImage ? (
-                          <img src={mainImage.url.startsWith('local://') ? '/product-placeholder.png' : mainImage.url} alt={product.nameAr} className="w-full h-full object-contain rounded-lg" />
+                          <img src={mainImage.url.startsWith('local://') ? '/product-placeholder.png' : mainImage.url} alt={product.nameAr} loading="lazy" decoding="async" className="w-full h-full object-contain rounded-lg" />
                         ) : (
                           <span className="text-[10px] text-zinc-400">بدون صورة</span>
                         )}
@@ -878,7 +820,7 @@ export function AdminProductsClient({
                 );
               })}
 
-              {filteredProducts.length === 0 && (
+              {productList.length === 0 && (
                 <tr>
                   <td colSpan={11} className="px-6 py-16 text-center">
                     <p className="text-zinc-500 mb-2">لا توجد منتجات تطابق البحث.</p>
@@ -889,29 +831,29 @@ export function AdminProductsClient({
           </table>
         </div>
 
-        {/* Load More Pagination (عرض المزيد) */}
-        {filteredProducts.length > visibleCount && (
-          <div className="p-6 bg-zinc-50/80 border-t border-zinc-200 flex flex-col items-center justify-center gap-2">
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <nav aria-label="صفحات المنتجات" className="p-6 bg-zinc-50/80 border-t border-zinc-200 flex items-center justify-center gap-3">
             <button
               type="button"
-              onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-              className="inline-flex items-center gap-2.5 px-6 py-2.5 bg-[#E6007E] hover:bg-[#c9006e] text-white font-extrabold text-xs rounded-xl shadow-xs transition active:scale-95 cursor-pointer"
+              onClick={() => navigate({ page: String(filters.page - 1) })}
+              disabled={filters.page <= 1 || isNavigating}
+              className="px-5 py-2.5 bg-[#E6007E] hover:bg-[#c9006e] disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer"
             >
-              <span>عرض المزيد (+30 منتج)</span>
-              <span className="bg-white/20 px-2.5 py-0.5 rounded-full text-[11px] font-mono">
-                {displayedProducts.length} من {filteredProducts.length}
-              </span>
+              السابق
             </button>
-            <p className="text-[11px] text-zinc-500 font-medium">
-              يتم تحميل 30 منتج في كل دفعة لضمان أقصى سرعة وسلاسة تصفح.
-            </p>
-          </div>
-        )}
-
-        {filteredProducts.length > 0 && filteredProducts.length <= visibleCount && (
-          <div className="text-center py-4 text-xs font-bold text-zinc-400 border-t border-zinc-100 bg-zinc-50/50">
-            ✓ تم عرض كافة المنتجات المتاحة ({filteredProducts.length} منتج)
-          </div>
+            <span className="text-xs font-bold text-zinc-500 font-mono">
+              صفحة {filters.page} من {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate({ page: String(filters.page + 1) })}
+              disabled={filters.page >= totalPages || isNavigating}
+              className="px-5 py-2.5 bg-[#E6007E] hover:bg-[#c9006e] disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer"
+            >
+              التالي
+            </button>
+          </nav>
         )}
       </div>
     </div>

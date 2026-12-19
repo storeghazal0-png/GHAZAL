@@ -2,7 +2,7 @@
 
 import { prisma } from '@/lib/db';
 import { applyCostToPastSales } from '@/lib/retro-cost';
-import { requirePermission } from '@/lib/dal';
+import { requirePermission, requireAuth } from '@/lib/dal';
 import { uploadMedia } from '@/actions/upload';
 import { revalidatePath } from 'next/cache';
 import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
@@ -811,6 +811,8 @@ export async function updateProductChannelAction(productId: string, channel: 'ON
  * البحث عن منتج بواسطة الباركود أو الـ SKU للتعديل السريع عبر كاميرا الهاتف
  */
 export async function findProductByBarcodeOrSkuAction(code: string) {
+  // Returns cost prices: admin panel staff only.
+  await requireAuth();
   try {
     const clean = code.trim();
     if (!clean) return { success: false, error: 'الباركود فارغ' };

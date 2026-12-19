@@ -32,6 +32,7 @@ export async function incrementCacheVersion(key: string): Promise<number> {
 
 // Invalidate all catalog-related caches
 export async function invalidateCatalogCaches() {
+  await incrementCacheVersion('pos_catalog');
   await incrementCacheVersion('catalog');
   await incrementCacheVersion('product_detail');
   await incrementCacheVersion('product_list');

@@ -473,11 +473,15 @@ export async function getSettlementsDashboardData(channelFilter?: string) {
 
   try {
     const dbProducts = await prisma.product.findMany({
-      include: {
-        brand: true,
-        category: true,
-        variants: true,
-        images: { orderBy: { isMain: 'desc' }, take: 1 }
+      // Only the fields used below; descriptions and relations are not downloaded.
+      select: {
+        id: true,
+        nameAr: true,
+        channel: true,
+        isVisible: true,
+        brand: { select: { nameAr: true } },
+        variants: { select: { id: true, sku: true, barcode: true, size: true, shade: true, colorName: true, price: true } },
+        images: { select: { url: true }, orderBy: { isMain: 'desc' }, take: 1 }
       },
       orderBy: { createdAt: 'desc' }
     });

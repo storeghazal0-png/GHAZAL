@@ -1,5 +1,6 @@
 'use server';
 
+import { incrementCacheVersion } from '@/lib/cache-invalidation';
 import { prisma } from '@/lib/db';
 import { requirePermission } from '@/lib/dal';
 import { revalidatePath } from 'next/cache';
@@ -255,8 +256,8 @@ export async function reorderCategoriesAction(orderedIds: string[], parentId?: s
     // Refresh in-memory list sorting
     inMemoryCategories.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
 
+    await incrementCacheVersion('pos_catalog').catch(() => {});
     revalidateCategoryPaths();
-
     return { success: true };
   } catch (error: any) {
     console.error('Error reordering categories:', error);
@@ -351,8 +352,8 @@ export async function createCategory(formData: FormData) {
     };
     inMemoryCategories.push(newCat);
 
+    await incrementCacheVersion('pos_catalog').catch(() => {});
     revalidateCategoryPaths();
-
     return { success: true, categoryId };
   } catch (error: any) {
     console.error('Error creating category:', error);
@@ -434,8 +435,8 @@ export async function updateCategory(id: string, formData: FormData) {
       });
     }
 
+    await incrementCacheVersion('pos_catalog').catch(() => {});
     revalidateCategoryPaths();
-
     return { success: true };
   } catch (error: any) {
     console.error('Error updating category:', error);
@@ -470,8 +471,8 @@ export async function updateCategoryChannelAction(id: string, channel: 'ONLINE' 
       throw new Error(`تعذر العثور على القسم برقم: ${id}`);
     }
 
+    await incrementCacheVersion('pos_catalog').catch(() => {});
     revalidateCategoryPaths();
-
     return { success: true };
   } catch (error: any) {
     console.error('Error updating category channel:', error);
@@ -502,8 +503,8 @@ export async function toggleCategoryStatusAction(id: string) {
       data: { isActive: newStatus }
     });
 
+    await incrementCacheVersion('pos_catalog').catch(() => {});
     revalidateCategoryPaths();
-
     return { success: true, isActive: newStatus };
   } catch (error: any) {
     console.error('Error toggling category status:', error);
@@ -563,8 +564,8 @@ export async function deleteCategory(id: string, deleteProducts: boolean, fallba
       }
     }
 
+    await incrementCacheVersion('pos_catalog').catch(() => {});
     revalidateCategoryPaths();
-
     return { success: true };
   } catch (error: any) {
     console.error('Error deleting category:', error);

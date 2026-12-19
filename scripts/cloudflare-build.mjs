@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 const defaultDbUrl =
   process.env.DIRECT_URL ||
   process.env.DATABASE_URL ||
-  'postgresql://postgres.ebygsibxdxjxaetrqrya:GhazalStore2026@aws-0-eu-central-1.pooler.supabase.com:5432/postgres';
+  'postgresql://build:build@127.0.0.1:5432/build_placeholder';
 
 process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE =
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE || defaultDbUrl;

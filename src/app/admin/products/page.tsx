@@ -6,6 +6,12 @@ import { getGlobalSizePrices } from '@/actions/settings';
 import { getProductCustomBadges } from '@/actions/products';
 import { getSynchronizedCategories } from '@/actions/categories';
 import { AdminProductsClient } from './AdminProductsClient';
+import {
+  ADMIN_PRODUCTS_PAGE_SIZE,
+  buildAdminProductsWhere,
+  countAdminProductTabs,
+  parseAdminProductsFilters,
+} from '@/lib/admin-products-query';
 import { filsToDisplay } from '@/lib/money';
 
 export const dynamic = 'force-dynamic';
@@ -14,19 +20,34 @@ export const revalidate = 0;
 export default async function AdminProductsPage({
   searchParams
 }: {
-  searchParams?: Promise<{ channel?: string; [key: string]: string | string[] | undefined }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await requireAuth();
   const globalPrices = await getGlobalSizePrices();
   const sp = searchParams ? await searchParams : {};
-  const initialChannelParam = typeof sp.channel === 'string' ? sp.channel.toLowerCase() : 'all';
+  const filters = parseAdminProductsFilters(sp);
+  const where = buildAdminProductsWhere(filters);
 
   let products: any[] = [];
   let categories: any[] = [];
+  let totalFiltered = 0;
+  let page = 1;
+  let counts = { all: 0, online: 0, pos: 0, shared: 0 };
 
   try {
+    const [filteredCount, groups] = await Promise.all([
+      prisma.product.count({ where }),
+      prisma.product.groupBy({ by: ['channel', 'isVisible'], _count: { _all: true } }),
+    ]);
+    totalFiltered = filteredCount;
+    counts = countAdminProductTabs(groups);
+    page = Math.min(filters.page, Math.max(1, Math.ceil(totalFiltered / ADMIN_PRODUCTS_PAGE_SIZE)));
+
     products = await prisma.product.findMany({
-      orderBy: { createdAt: 'desc' },
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * ADMIN_PRODUCTS_PAGE_SIZE,
+      take: ADMIN_PRODUCTS_PAGE_SIZE,
       select: {
         id: true,
         slug: true,
@@ -90,7 +111,10 @@ export default async function AdminProductsPage({
           globalPrices={globalPrices} 
           adminId={session.employee.id} 
           categories={categories}
-          initialChannelParam={initialChannelParam}
+          filters={{ ...filters, page }}
+          totalFiltered={totalFiltered}
+          counts={counts}
+          pageSize={ADMIN_PRODUCTS_PAGE_SIZE}
         />
       </main>
     </div>

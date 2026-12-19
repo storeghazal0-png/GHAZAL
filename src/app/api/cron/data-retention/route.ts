@@ -8,23 +8,25 @@ import { performDataRetentionCleanup } from '@/lib/data-retention';
  */
 export async function GET(request: Request) {
   const cronSecret = process.env.CRON_SECRET;
+  // Fail closed: without a configured secret nothing runs.
+  if (!cronSecret) {
+    return new NextResponse('Cron secret not configured on server', { status: 500 });
+  }
 
-  if (cronSecret) {
-    const authHeader = request.headers.get('authorization') || '';
-    const expectedHeader = `Bearer ${cronSecret}`;
+  const authHeader = request.headers.get('authorization') || '';
+  const expectedHeader = `Bearer ${cronSecret}`;
 
-    let isAuthorized = false;
-    try {
-      const authBuf = Buffer.from(authHeader);
-      const expBuf = Buffer.from(expectedHeader);
-      isAuthorized = authBuf.length === expBuf.length && crypto.timingSafeEqual(authBuf, expBuf);
-    } catch {
-      isAuthorized = false;
-    }
+  let isAuthorized = false;
+  try {
+    const authBuf = Buffer.from(authHeader);
+    const expBuf = Buffer.from(expectedHeader);
+    isAuthorized = authBuf.length === expBuf.length && crypto.timingSafeEqual(authBuf, expBuf);
+  } catch {
+    isAuthorized = false;
+  }
 
-    if (!isAuthorized) {
-      return new NextResponse('Unauthorized', { status: 401 });
-    }
+  if (!isAuthorized) {
+    return new NextResponse('Unauthorized', { status: 401 });
   }
 
   try {

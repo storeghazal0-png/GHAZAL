@@ -50,7 +50,7 @@ const AdminDashboardPage = async ({
         take: 5
       }),
       prisma.product.findMany({
-        include: { brand: true, category: true, variants: true }
+        select: { id: true, nameAr: true, sku: true, brand: { select: { nameAr: true } }, variants: { select: { price: true } } }
       })
     ]);
     totalOrders = dbOrders;
@@ -70,8 +70,11 @@ const AdminDashboardPage = async ({
   let orderItems: any[] = [];
   try {
     const [dbSaleItems, dbOrderItems] = await Promise.all([
-      prisma.sale
-        .findMany({ where: { status: 'COMPLETED' }, include: { items: true, returns: { include: { items: true } } } })
+      // With no date filter the sales above are already all sales: do not read them twice.
+      (Object.keys(dateFilter).length === 0 && totalSales.length > 0
+        ? Promise.resolve(totalSales.filter((s) => s.status === 'COMPLETED'))
+        : prisma.sale.findMany({ where: { status: 'COMPLETED' }, include: { items: true, returns: { include: { items: true } } } })
+      )
         .then((sales) => sales.flatMap((s) => remainingLines(s)).filter((l) => l.quantity > 0)),
       prisma.orderItem.findMany({
         where: { order: { status: { not: 'CANCELLED' } } },

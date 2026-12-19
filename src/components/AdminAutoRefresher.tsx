@@ -2,10 +2,10 @@
 
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
-import { expireAdminSession, refreshAdminSession } from '@/actions/auth';
+import { expireAdminSession } from '@/actions/auth';
+import { isTouchDue, readTouchState, writeTouchState } from '@/lib/session-touch';
 
 const ADMIN_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
-const MAX_TOUCH_INTERVAL_MS = 30 * 1000;
 
 export function AdminAutoRefresher() {
   const pathname = usePathname();
@@ -14,8 +14,6 @@ export function AdminAutoRefresher() {
     if (pathname.startsWith('/admin/login') || pathname.startsWith('/admin/forgot-password')) return;
 
     let expiresAt = Date.now() + ADMIN_IDLE_TIMEOUT_MS;
-    let lastTouchAt = Date.now();
-    let touchTimer: ReturnType<typeof setTimeout> | null = null;
     let touching = false;
     let stopped = false;
     let pendingLogoutRedirect = false;
@@ -48,6 +46,8 @@ export function AdminAutoRefresher() {
 
     const expireIfIdle = () => {
       if (stopped) return true;
+      // Another tab may have renewed the shared session since.
+      expiresAt = Math.max(expiresAt, readTouchState().expiresAt);
       if (Date.now() < expiresAt) return false;
       stopped = true;
       void runIdleLogout();
@@ -55,18 +55,28 @@ export function AdminAutoRefresher() {
     };
 
     const touch = async () => {
-      touchTimer = null;
-      if (stopped || touching || expireIfIdle() || !isOnline()) return;
+      if (stopped || touching || !isOnline()) return;
       touching = true;
+      // Stamped before the request, so a failure is not retried for five minutes.
+      writeTouchState({ lastTouchAt: Date.now() });
       try {
-        const nextExpiry = await refreshAdminSession();
-        if (!nextExpiry) {
+        const res = await fetch('/api/admin/session/refresh', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (res.status === 401) {
           stopped = true;
           redirectToAdminLogin('/admin/login');
           return;
         }
-        expiresAt = new Date(nextExpiry).getTime();
-        lastTouchAt = Date.now();
+        if (!res.ok) return;
+        const body = (await res.json()) as { expiresAt: string };
+        const nextExpiry = new Date(body.expiresAt).getTime();
+        if (Number.isFinite(nextExpiry)) {
+          expiresAt = nextExpiry;
+          writeTouchState({ expiresAt: nextExpiry });
+        }
       } catch {
         // Ignore transient offline/network errors; authenticated requests check server expiry.
       } finally {
@@ -76,9 +86,7 @@ export function AdminAutoRefresher() {
 
     const onActivity = (event: Event) => {
       if (!event.isTrusted || stopped || expireIfIdle()) return;
-      if (touchTimer) clearTimeout(touchTimer);
-      const delay = Date.now() - lastTouchAt >= MAX_TOUCH_INTERVAL_MS ? 0 : 1000;
-      touchTimer = setTimeout(touch, delay);
+      if (isTouchDue(readTouchState().lastTouchAt, Date.now())) void touch();
     };
 
     const onVisible = () => {
@@ -86,6 +94,7 @@ export function AdminAutoRefresher() {
     };
 
     const onOnline = () => {
+      expiresAt = Math.max(expiresAt, readTouchState().expiresAt);
       if (pendingLogoutRedirect || Date.now() >= expiresAt) {
         stopped = true;
         void runIdleLogout();
@@ -103,7 +112,6 @@ export function AdminAutoRefresher() {
 
     return () => {
       stopped = true;
-      if (touchTimer) clearTimeout(touchTimer);
       clearInterval(expiryTimer);
       document.removeEventListener('click', onActivity);
       document.removeEventListener('keydown', onActivity);

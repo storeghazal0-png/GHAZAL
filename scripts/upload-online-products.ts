@@ -6,6 +6,7 @@ import XLSX from 'xlsx';
 import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 import { prisma } from '../src/lib/db';
+import { convertImageToWebp } from '../src/lib/image-upload';
 
 const workspaceRoot = fileURLToPath(new URL('../../', import.meta.url));
 const workbookPath = path.join(workspaceRoot, 'ghazal.xlsx');
@@ -109,8 +110,8 @@ async function main() {
     const fullPath = path.join(readyDir, filename);
     const stat = await fs.stat(fullPath);
     if (!stat.isFile()) continue;
-    const storagePath = `products/online/${filename}`;
-    const content = await fs.readFile(fullPath);
+    const storagePath = `products/online/${filename.replace(/\.[^.]+$/, '')}.webp`;
+    const { buffer: content } = await convertImageToWebp(await fs.readFile(fullPath));
     const result = await supabase.storage.from(bucket).upload(storagePath, content, {
       contentType: 'image/webp',
       upsert: true,
@@ -132,12 +133,12 @@ async function main() {
 
     const response = await fetch(source);
     if (!response.ok) return null;
-    const buffer = await processRemoteImage(Buffer.from(await response.arrayBuffer()));
+    const { buffer } = await convertImageToWebp(await processRemoteImage(Buffer.from(await response.arrayBuffer())));
     const hash = createHash('sha1').update(source).digest('hex').slice(0, 12);
-    const safeName = localName || `source-${hash}.webp`;
+    const safeName = `${(localName || `source-${hash}`).replace(/\.[^.]+$/, '')}.webp`;
     const storagePath = `products/online/processed-legacy/${hash}-${safeName}`;
     const result = await supabase.storage.from(bucket).upload(storagePath, buffer, {
-      contentType: response.headers.get('content-type') || 'image/webp',
+      contentType: 'image/webp',
       upsert: true,
       cacheControl: '31536000',
     });

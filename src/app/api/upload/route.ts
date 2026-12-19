@@ -3,16 +3,7 @@ import { getCurrentSession } from '@/lib/auth';
 import { getEmployeePermissions } from '@/lib/dal';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { createClient } from '@supabase/supabase-js';
-
-// Dynamic safe loader for sharp to prevent serverless function crashes when libvips is absent
-async function getSharp() {
-  try {
-    const mod = await import('sharp');
-    return mod.default || mod;
-  } catch {
-    return null;
-  }
-}
+import { convertImageToWebp, isImageUpload, ImageConversionError, IMAGE_CACHE_SECONDS, IMAGE_EXTENSIONS } from '@/lib/image-upload';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,7 +11,7 @@ export const dynamic = 'force-dynamic';
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const ALLOWED_EXTENSIONS = new Set([
-  '.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tiff',
+  ...IMAGE_EXTENSIONS,
   '.mp4', '.webm', '.ogg', '.mov', '.m4v'
 ]);
 
@@ -89,26 +80,16 @@ export async function POST(req: NextRequest) {
     }
 
     const rawBuffer = Buffer.from(await file.arrayBuffer());
-    const isImage = file.type.startsWith('image/') || ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tiff'].includes(ext);
-
-    let finalBuffer = rawBuffer;
+    let finalBuffer: Buffer = rawBuffer;
     let finalExt = ext;
     let contentType = file.type || 'application/octet-stream';
 
-    // Convert raster images to WebP (skip GIF to preserve animation)
-    if (isImage && ext !== '.gif') {
-      try {
-        const sharpInstance = await getSharp();
-        if (sharpInstance) {
-          finalBuffer = await sharpInstance(rawBuffer)
-            .webp({ quality: 82, effort: 4 })
-            .toBuffer();
-          finalExt = '.webp';
-          contentType = 'image/webp';
-        }
-      } catch (sharpError) {
-        console.warn('Sharp WebP conversion skipped, using original:', sharpError);
-      }
+    // Every image is stored as WebP; if conversion fails nothing is uploaded.
+    if (isImageUpload(file.type, ext)) {
+      const converted = await convertImageToWebp(rawBuffer);
+      finalBuffer = converted.buffer;
+      finalExt = converted.extension;
+      contentType = converted.contentType;
     }
 
     const filename = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}${finalExt}`;
@@ -139,7 +120,7 @@ export async function POST(req: NextRequest) {
       .upload(filename, finalBuffer, {
         contentType,
         upsert: false,
-        cacheControl: '31536000' // 1 year CDN cache
+        cacheControl: IMAGE_CACHE_SECONDS // 1 year CDN cache
       });
 
     if (uploadError) {
@@ -161,6 +142,9 @@ export async function POST(req: NextRequest) {
     });
 
   } catch (error: any) {
+    if (error instanceof ImageConversionError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
     console.error('API Upload Error:', error);
     return NextResponse.json({
       success: false,

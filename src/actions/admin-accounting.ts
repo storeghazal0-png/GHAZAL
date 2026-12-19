@@ -12,6 +12,7 @@ import { applyCostToPastSales, lineBelongsToVariant } from '@/lib/retro-cost';
 import { deleteSaleRecords, purgeSaleFromMemory } from '@/lib/sale-deletion';
 import { profitLines, saleProfitLines, ProfitRecord } from '@/lib/sale-accounting';
 import { invalidateLivePOSCatalog } from '@/actions/pos';
+import { incrementCacheVersion } from '@/lib/cache-invalidation';
 
 const PATHS = ['/admin/settlements', '/admin/reports', '/admin/dashboard', '/admin/sales', '/admin/pos/sales', '/admin/pos/shifts', '/admin/pos/cash', '/admin/orders'];
 
@@ -149,6 +150,7 @@ export async function updateVariantCostAction(data: { variantId: string; costFil
       { maxWait: 10000, timeout: 60000 }
     );
     await invalidateLivePOSCatalog();
+    await incrementCacheVersion('pos_catalog').catch(() => {});
     revalidateAccounting();
     return { success: true as const, ...result };
   } catch (error: any) {
@@ -183,7 +185,12 @@ export async function getProfitData(): Promise<ProfitData> {
         include: { items: true, returns: { include: { items: true } }, invoice: { select: { taxModeSnapshot: true } } },
       }),
       prisma.order.findMany({ where: { status: { notIn: ['CANCELLED', 'RETURNED'] } }, include: { items: true } }),
-      prisma.productVariant.findMany({ include: { product: { include: { category: true } } } }),
+      prisma.productVariant.findMany({
+        select: {
+          id: true, sku: true, barcode: true, size: true, shade: true, colorName: true, price: true, costPrice: true,
+          product: { select: { nameAr: true, sku: true, category: { select: { name: true } } } },
+        },
+      }),
     ]);
 
     const variantById = new Map(variants.map((v) => [v.id, v]));

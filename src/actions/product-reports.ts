@@ -55,7 +55,7 @@ export async function getProductSalesAnalytics(): Promise<ProductSalesAnalyticsR
   const onlineItemCounts = new Map<string, { qty: number; revenue: number }>();
   try {
     const orderItems = await prisma.orderItem.findMany({
-      include: { order: true }
+      select: { sku: true, name: true, quantity: true, total: true, unitPrice: true }
     });
     for (const item of orderItems) {
       const key = (item.sku || item.name || '').toLowerCase().trim();
@@ -72,11 +72,13 @@ export async function getProductSalesAnalytics(): Promise<ProductSalesAnalyticsR
   let dbProducts: any[] = [];
   try {
     dbProducts = await prisma.product.findMany({
-      include: {
-        brand: true,
-        category: true,
-        variants: true,
-        images: { orderBy: { isMain: 'desc' } }
+      select: {
+        id: true,
+        nameAr: true,
+        sku: true,
+        brand: { select: { nameAr: true } },
+        variants: { select: { price: true } },
+        images: { select: { url: true }, orderBy: { isMain: 'desc' }, take: 1 }
       },
       orderBy: { createdAt: 'desc' }
     });

@@ -13,6 +13,7 @@ import {
 import { loadActivePromotions } from '@/lib/promotions-server';
 import { invalidateLivePOSCatalog } from '@/actions/pos';
 import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
+import { incrementCacheVersion } from '@/lib/cache-invalidation';
 
 export type RewardType = 'FREE_GIFT' | 'FREE_SHIPPING' | 'FIXED_DISCOUNT' | 'PERCENTAGE_DISCOUNT';
 export type RewardScope = 'ALL_PRODUCTS' | 'SPECIFIC_PRODUCTS';
@@ -202,6 +203,7 @@ async function syncRewardPromotions(rules: RewardRule[]): Promise<void> {
 async function revalidateRewardsAndCatalog(): Promise<void> {
   try {
     await invalidateLivePOSCatalog();
+    await incrementCacheVersion('pos_catalog');
   } catch {}
   try {
     revalidatePath('/admin/rewards');

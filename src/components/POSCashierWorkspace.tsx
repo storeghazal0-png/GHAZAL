@@ -54,6 +54,7 @@ import { getPOSActiveEmployees, switchCashierEmployee } from '@/actions/employee
 import { verifyUnlockPassword, endPOSSession } from '@/actions/auth';
 import ProductMainAccords, { AccordData } from './ProductMainAccords';
 import { POSOrdersPanel } from './POSOrdersPanel';
+import { getPOSCatalogVersion } from '@/actions/pos-catalog-version';
 
 interface ProductNote {
   noteType: string;
@@ -338,6 +339,8 @@ export function POSCashierWorkspace({
   const lastScanRef = useRef<{ code: string; timestamp: number }>({ code: '', timestamp: 0 });
   const isSubmittingCheckoutRef = useRef<boolean>(false);
   const lastCatalogSyncRef = useRef<number>(Date.now());
+  const catalogVersionRef = useRef<string | null>(null);
+  const lastCatalogFetchRef = useRef<number>(0);
   const mountedJordanDateRef = useRef<string>(formatJordanDate(new Date()));
 
   const [printingSettings, setPrintingSettings] = useState<PrintingSettingsRecord>(() =>
@@ -676,6 +679,17 @@ export function POSCashierWorkspace({
     if (!silent) setIsSyncingWithAdmin(true);
     lastCatalogSyncRef.current = Date.now();
     try {
+      // Background syncs download the catalog only when something changed (or every
+      // 15 minutes as a safety net). The manual sync button always downloads it.
+      const version = await getPOSCatalogVersion().catch(() => null);
+      if (
+        silent &&
+        version !== null &&
+        version === catalogVersionRef.current &&
+        Date.now() - lastCatalogFetchRef.current < 15 * 60 * 1000
+      ) {
+        return;
+      }
       const [res, printRes] = await Promise.all([
         getLivePOSCatalog(),
         getPrintingSettings().catch(() => null)
@@ -683,6 +697,8 @@ export function POSCashierWorkspace({
       if (res && res.success && Array.isArray(res.products)) {
         setCachedCatalog(res.products);
         storeCatalogOffline(res.products);
+        catalogVersionRef.current = version;
+        lastCatalogFetchRef.current = Date.now();
 
         // Sync active cart items with latest POS catalog offer prices
         setCart((prevCart) => {

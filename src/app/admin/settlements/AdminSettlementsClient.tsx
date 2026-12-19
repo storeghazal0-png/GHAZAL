@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useTransition, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useTransition, useMemo, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -130,6 +130,8 @@ interface Props {
   printingSettings?: PrintingSettingsRecord;
   profitData?: ProfitData;
   isAdmin?: boolean;
+  /** Fetches the profit and reports data the first time one of those tabs is opened. */
+  loadReports?: () => Promise<{ reportsData: NonNullable<Props['reportsData']>; profitData?: ProfitData }>;
 }
 
 type TabType = 'cash_sales' | 'online_sales' | 'delivery' | 'cash_expenses' | 'invoices' | 'pnl' | 'reports';
@@ -170,7 +172,7 @@ const SETTLEMENT_TABS_LIST: { id: TabType; q: string; num: string; label: string
   { id: 'reports', q: 'reports', num: '7', label: 'التقارير المالية والتحليلات', icon: BarChart3 },
 ];
 
-export default function AdminSettlementsClient({ initialData, currentUserRole, initialQueryParam, reportsData, printingSettings, profitData, isAdmin }: Props) {
+export default function AdminSettlementsClient({ initialData, currentUserRole, initialQueryParam, printingSettings, profitData: initialProfitData, isAdmin, reportsData: initialReportsData, loadReports }: Props) {
   const router = useRouter();
   const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
   const [data, setData] = useState(initialData);
@@ -179,6 +181,27 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
     setData(initialData);
   }, [initialData]);
   const [activeTab, setActiveTab] = useState<TabType>(() => mapQueryParamToTab(initialQueryParam));
+  const [lazyReports, setLazyReports] = useState<Awaited<ReturnType<NonNullable<Props['loadReports']>>>>();
+  const [reportsError, setReportsError] = useState(false);
+  const reportsLoadedFor = useRef<Props['initialData'] | null>(null);
+  const needsReports = activeTab === 'pnl' || activeTab === 'reports';
+  const reportsData = lazyReports?.reportsData ?? initialReportsData;
+  const profitData = lazyReports?.profitData ?? initialProfitData;
+  const reportsPending = Boolean(loadReports) && !lazyReports;
+
+  // Reload when the server sends fresh page data (after a change), but only while in use.
+  useEffect(() => {
+    if (!loadReports || !needsReports || reportsLoadedFor.current === initialData) return;
+    reportsLoadedFor.current = initialData;
+    setReportsError(false);
+    loadReports()
+      .then(setLazyReports)
+      .catch(() => {
+        reportsLoadedFor.current = null;
+        setReportsError(true);
+      });
+  }, [loadReports, needsReports, initialData]);
+
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
 
@@ -3058,7 +3081,13 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
         )}
 
         {/* TAB 6: ملخص الأرباح والتقرير المالي الرسمي التفصيلي (?q=financial-summary) */}
-        {activeTab === 'pnl' && (() => {
+        {needsReports && reportsPending && (
+          <div role="status" className="py-16 text-center text-sm font-bold text-zinc-500">
+            {reportsError ? 'تعذر تحميل بيانات التقرير، أعد فتح التبويب للمحاولة مجدداً.' : 'جارٍ تحميل بيانات التقرير...'}
+          </div>
+        )}
+
+        {activeTab === 'pnl' && !reportsPending && (() => {
           // Channel filter multiplier
           const isPosOnly = pnlChannelFilter === 'POS';
           const isOnlineOnly = pnlChannelFilter === 'ONLINE';
@@ -3624,7 +3653,7 @@ export default function AdminSettlementsClient({ initialData, currentUserRole, i
         {/* ============================================================ */}
         {/* TAB 7: FINANCIAL REPORTS & ANALYTICS (التقارير المالية والتحليلات) */}
         {/* ============================================================ */}
-        {activeTab === 'reports' && (
+        {activeTab === 'reports' && !reportsPending && (
           <div className="space-y-6 animate-in fade-in duration-200">
             <AdminReportsClient
               sales={reportsData?.sales || []}
