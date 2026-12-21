@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "node scripts/cloudflare-build.mjs",
     "build:next": "next build",
-    "build:local": "prisma generate && next build",
+    "build:local": "prisma generate && next build && node scripts/check-image-library.mjs",
     "build:worker": "prisma generate && opennextjs-cloudflare build",
     "preview:worker": "opennextjs-cloudflare preview",
     "deploy:worker": "pnpm run build && wrangler deploy",
@@ -40,7 +40,7 @@
     "react-hook-form": "^7.81.0",
     "resend": "^6.39.0",
     "server-only": "^0.0.1",
-    "sharp": "^0.35.5",
+    "sharp": "0.34.5",
     "tailwindcss-animate": "^1.0.7",
     "xlsx": "^0.18.5",
     "zod": "^4.4.3"

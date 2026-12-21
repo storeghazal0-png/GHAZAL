@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useTransition, useState } from 'react';
+import { prepareFormImage } from '@/lib/prepare-image';
 import { createCategory } from '@/actions/categories';
 import { useRouter } from 'next/navigation';
 
@@ -19,6 +20,7 @@ export function CategoryNewForm({ products = [] }: { products?: { id: string, na
     const formData = new FormData(e.currentTarget);
     
     startTransition(async () => {
+      await prepareFormImage(formData);
       const res = await createCategory(formData);
       if (res.success) {
         alert('تمت إضافة المجموعة بنجاح');

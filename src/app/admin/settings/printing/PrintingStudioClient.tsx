@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { prepareImage } from '@/lib/prepare-image';
 import {
   Type,
   Image as ImageIcon,
@@ -465,7 +466,7 @@ export default function PrintingStudioClient({
     setUploadingLogo(true);
     try {
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', await prepareImage(file));
       const res = await fetch('/api/upload', { method: 'POST', body: fd });
       const data: any = await res.json();
       if (data.success && data.url) {

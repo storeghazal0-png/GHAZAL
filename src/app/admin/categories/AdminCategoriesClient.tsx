@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useTransition, useRef } from 'react';
+import { prepareFormImage } from '@/lib/prepare-image';
 import { 
   GripVertical, Plus, Folder, FolderPlus, Layers, ArrowUpDown, ChevronDown, 
   ChevronRight, Trash2, Edit2, Image as ImageIcon, CheckCircle2, AlertCircle, 
@@ -255,6 +256,7 @@ export function AdminCategoriesClient({ initialCategories, allProducts }: AdminC
     }
 
     startTransition(async () => {
+      await prepareFormImage(formData);
       let res;
       if (editingCategory) {
         res = await updateCategory(editingCategory.id, formData);

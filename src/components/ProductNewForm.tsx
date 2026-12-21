@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { prepareFormImage, prepareImage } from '@/lib/prepare-image';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createProduct } from '@/actions/products';
@@ -291,7 +292,7 @@ export function ProductNewForm({
     if (!file) return;
     try {
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', await prepareImage(file));
       const res = await fetch('/api/upload', { method: 'POST', body: fd });
       const data: any = await res.json();
       if (data.success && data.url) {
@@ -349,6 +350,7 @@ export function ProductNewForm({
       formData.set('variants', JSON.stringify(variantsForAction));
       formData.set('variantType', variantType);
 
+      await prepareFormImage(formData);
       const res = await createProduct(formData);
       if (res.success) {
         window.location.href = '/admin/products';

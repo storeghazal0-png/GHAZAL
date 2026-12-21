@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useTransition } from 'react';
+import { prepareFormImage } from '@/lib/prepare-image';
 import { MoreHorizontal, Edit, Trash2, Search, Check } from 'lucide-react';
 import { updateCategory, deleteCategory } from '@/actions/categories';
 
@@ -58,6 +59,7 @@ export function CategoryActionsMenu({
     });
 
     startTransition(async () => {
+      await prepareFormImage(formData);
       const res = await updateCategory(category.id, formData);
       if (res.success) {
         setIsEditModalOpen(false);

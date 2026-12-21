@@ -91,7 +91,7 @@ export async function uploadMedia(formData: FormData): Promise<{ success: boolea
     let finalExt = ext;
     let finalContentType = file.type || 'application/octet-stream';
 
-    // Every image is stored as WebP; if conversion fails nothing is uploaded.
+    // Images are stored as WebP, or as they are when the conversion fails.
     if (isImageUpload(file.type, ext)) {
       const converted = await convertImageToWebp(rawBuffer);
       finalBuffer = converted.buffer;

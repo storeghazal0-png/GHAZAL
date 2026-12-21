@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useTransition } from 'react';
+import { prepareImage } from '@/lib/prepare-image';
 import { 
   updateHeroCarouselSettings, 
   createHeroSlide, 
@@ -288,7 +289,7 @@ export function CMSHomepageForm({
     startTransition(async () => {
       try {
         const formData = new FormData();
-        formData.append('file', file);
+        formData.append('file', await prepareImage(file));
         
         let res: any = null;
         try {

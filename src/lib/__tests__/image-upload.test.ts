@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
-import { convertImageToWebp, ImageConversionError } from '@/lib/image-upload';
+import { convertImageToWebp, ImageConversionError, readPlainWebpSize } from '@/lib/image-upload';
 
 // Random noise does not compress away, so the size comparison is meaningful.
 function noise(width: number, height: number) {
@@ -46,7 +46,37 @@ describe('convertImageToWebp', () => {
     expect(meta.pages).toBe(2);
   });
 
-  it('rejects a file it cannot convert instead of returning the original', async () => {
+  it.each([{ quality: 80 }, { lossless: true }])('stores a WebP prepared by the browser unchanged (%o)', async (options) => {
+    const input = await noise(200, 90).webp(options).toBuffer();
+    expect(readPlainWebpSize(input)).toEqual({ width: 200, height: 90 });
+    expect((await convertImageToWebp(input)).buffer).toBe(input);
+  });
+
+  it('does not trust oversized, truncated or fake WebP files', async () => {
+    const big = await noise(1600, 100).webp().toBuffer();
+    expect((await sharp((await convertImageToWebp(big)).buffer).metadata()).width).toBe(1240);
+    const small = await noise(200, 90).webp().toBuffer();
+    expect(readPlainWebpSize(small.subarray(0, 500))).toBeNull();
+    expect(readPlainWebpSize(Buffer.from('RIFF0000WEBPVP8 not really an image at all'))).toBeNull();
+  });
+
+  describe('when the image library is missing', () => {
+    afterEach(() => {
+      vi.doUnmock('sharp');
+      vi.resetModules();
+    });
+
+    it.each([['jpeg', '.jpg'], ['png', '.png'], ['gif', '.gif']] as const)('stores the original %s', async (format, extension) => {
+      const input = await noise(64, 64).toFormat(format).toBuffer();
+      vi.resetModules();
+      vi.doMock('sharp', () => { throw new Error('libvips-cpp.so: cannot open shared object file'); });
+      const { convertImageToWebp: convert } = await import('@/lib/image-upload');
+      expect(await convert(input)).toEqual({ buffer: input, extension, contentType: `image/${format}` });
+      await expect(convert(Buffer.from('<html><script>alert(1)</script></html>'))).rejects.toThrow('تعذر');
+    });
+  });
+
+  it('rejects a file that is not an image', async () => {
     await expect(convertImageToWebp(Buffer.from('not an image'))).rejects.toBeInstanceOf(ImageConversionError);
   });
 });

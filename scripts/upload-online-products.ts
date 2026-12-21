@@ -50,6 +50,13 @@ async function ensureBucket() {
   }
 }
 
+// The stored names end in .webp, so stop instead of storing another format under them.
+async function toWebp(input: Buffer) {
+  const result = await convertImageToWebp(input);
+  if (result.contentType !== 'image/webp') throw new Error('تعذر تحويل الصورة إلى WebP');
+  return result;
+}
+
 async function processRemoteImage(buffer: Buffer) {
   const decoded = await sharp(buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const { data, info } = decoded;
@@ -111,7 +118,7 @@ async function main() {
     const stat = await fs.stat(fullPath);
     if (!stat.isFile()) continue;
     const storagePath = `products/online/${filename.replace(/\.[^.]+$/, '')}.webp`;
-    const { buffer: content } = await convertImageToWebp(await fs.readFile(fullPath));
+    const { buffer: content } = await toWebp(await fs.readFile(fullPath));
     const result = await supabase.storage.from(bucket).upload(storagePath, content, {
       contentType: 'image/webp',
       upsert: true,
@@ -133,7 +140,7 @@ async function main() {
 
     const response = await fetch(source);
     if (!response.ok) return null;
-    const { buffer } = await convertImageToWebp(await processRemoteImage(Buffer.from(await response.arrayBuffer())));
+    const { buffer } = await toWebp(await processRemoteImage(Buffer.from(await response.arrayBuffer())));
     const hash = createHash('sha1').update(source).digest('hex').slice(0, 12);
     const safeName = `${(localName || `source-${hash}`).replace(/\.[^.]+$/, '')}.webp`;
     const storagePath = `products/online/processed-legacy/${hash}-${safeName}`;
